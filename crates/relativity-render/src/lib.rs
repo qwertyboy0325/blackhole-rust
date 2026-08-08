@@ -22,6 +22,7 @@ pub mod display_encoding;
 pub mod error;
 pub mod frequency_shift;
 pub mod lensed;
+pub mod optical_effects;
 pub mod page_thorne;
 pub mod physical_disk;
 pub mod physical_spectral;
@@ -86,7 +87,7 @@ pub use display_encoding::{
 };
 pub use error::{
     AppearanceError, BolometricRenderError, CelestialRenderError, ColorimetryError,
-    FrequencyShiftError, PresentationError, SpectralRenderError,
+    FrequencyShiftError, OpticalEffectsError, PresentationError, SpectralRenderError,
 };
 pub use frequency_shift::{
     build_disk_frequency_shift_frame, build_disk_frequency_shift_map_artifact,
@@ -101,6 +102,13 @@ pub use lensed::{
     render_lensed_celestial, validate_mode_surface_set, verify_lensed_celestial_frame,
     LensedCelestialFrame, LensedCelestialMode, OutcomeColorCounts, AFFINE_LIMIT_RGB, FAILED_RGB,
     HORIZON_RGB, OPAQUE_DISK_MASK_RGB,
+};
+pub use optical_effects::{
+    apply_optical_effects, expose_scene_appearance_frame, highlight_source_frame,
+    optical_effects_spec_digest, optical_to_exposed_linear_pixels, present_optical_exposed_frame,
+    soft_knee_highlight_weight, ExposedSceneLinearFrame, ExposedSceneLinearPixel,
+    OpticalEffectsMetrics, OpticalEffectsSpec, OpticalExposedLinearFrame, AUTHORITY_LABEL,
+    EXPOSED_MIDDLE_GRAY, OPTICAL_COMPOSITE_MODEL_ID, OPTICAL_EFFECTS_MODEL_ID,
 };
 pub use page_thorne::{
     newtonian_zero_torque_flux, page_thorne_one_face_flux, page_thorne_one_face_flux_numerical,

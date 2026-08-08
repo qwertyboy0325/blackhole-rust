@@ -1,7 +1,8 @@
 //! Gate 2D1 scene appearance composition (DISPLAY + ARTISTIC layers).
 //!
-//! S2: middle-gray-relative scene-linear Rec.709/D65, then Gate 2D0 post-exposure
-//! presentation via `present_exposed_linear_rgb` (A4/A5).
+//! S2: middle-gray-relative scene-linear Rec.709/D65 (pre-EV).
+//! D2-A1: residual EV is applied once via `expose_scene_appearance_frame`, then
+//! Gate 2D0 post-exposure presentation / optional Gate 2D2 optics.
 
 use crate::celestial_environment::{
     sample_environment_linear, CelestialEnvironment, EnvironmentSpec,
@@ -10,8 +11,7 @@ use crate::colorimetry::{physical_color_digest, PhysicalColorFrame, PhysicalColo
 use crate::disk_appearance::{AppearanceDiskColorFrame, AppearanceDiskColorPixel};
 use crate::error::AppearanceError;
 use crate::presentation::{
-    present_exposed_linear_rgb, presentation_spec_digest, ExposedLinearPixel, PresentationFrame,
-    PresentationSpec, REC709_LUMA_WB, REC709_LUMA_WG, REC709_LUMA_WR,
+    PresentationFrame, PresentationSpec, REC709_LUMA_WB, REC709_LUMA_WG, REC709_LUMA_WR,
 };
 use crate::tone_map::LinearRgb;
 use relativity_trace::{
@@ -62,17 +62,6 @@ pub fn scene_linear_from_absolute(
         .map_err(|e| AppearanceError::Presentation(e.to_string()))
 }
 
-fn apply_ev(rgb: LinearRgb, exposure_ev: f64) -> Result<LinearRgb, AppearanceError> {
-    if !exposure_ev.is_finite() {
-        return Err(AppearanceError::InvalidSpec(
-            "exposure_ev must be finite".into(),
-        ));
-    }
-    let s = (2.0_f64).powf(exposure_ev);
-    LinearRgb::new(rgb.r * s, rgb.g * s, rgb.b * s)
-        .map_err(|e| AppearanceError::Presentation(e.to_string()))
-}
-
 fn luma(rgb: LinearRgb) -> f64 {
     REC709_LUMA_WR * rgb.r + REC709_LUMA_WG * rgb.g + REC709_LUMA_WB * rgb.b
 }
@@ -118,7 +107,9 @@ pub fn build_scene_appearance_frame(
     let mut integrated_luma_base_disk = 0.0;
 
     let l_ref = presentation.middle_gray_luminance_cd_m2;
-    let ev = presentation.exposure_ev;
+    // D2-A1: SceneAppearanceFrame is middle-gray-relative only; residual EV applied
+    // once in expose_scene_appearance_frame (not here).
+    let _ = presentation.exposure_ev;
 
     for row in 0..grid.height {
         for col in 0..grid.width {
@@ -189,7 +180,7 @@ pub fn build_scene_appearance_frame(
                 }
             }
 
-            let rgb_ev0 = match oc {
+            let rgb = match oc {
                 OutcomeClass::DiskHit => {
                     disk_hit_count += 1;
                     match app {
@@ -245,7 +236,6 @@ pub fn build_scene_appearance_frame(
                 },
             };
 
-            let rgb = apply_ev(rgb_ev0, ev)?;
             pixels.push(SceneAppearancePixel {
                 rgb,
                 outcome_class: oc,
@@ -294,7 +284,10 @@ pub fn build_scene_appearance_frame(
     })
 }
 
-/// Present a scene-linear (already EV-scaled) frame through Gate 2D0 post-exposure tail (A4).
+/// Present a middle-gray-relative scene frame: expose once (D2-A1) → 2D0 tail.
+///
+/// Optical effects are not applied here (OFF / bypass path). Use
+/// `apply_optical_effects` + `present_optical_exposed_frame` for Gate 2D2 ON.
 ///
 /// `presentation_source_digest` is hashed into `presentation_frame_digest`.
 /// Identity scene must pass Gate 2C1 `physical_color_digest` for A5.
@@ -303,61 +296,40 @@ pub fn present_scene_appearance_frame(
     presentation: &PresentationSpec,
     presentation_source_digest: &str,
 ) -> Result<PresentationFrame, AppearanceError> {
+    use crate::optical_effects::{
+        apply_optical_effects, expose_scene_appearance_frame, present_optical_exposed_frame,
+        OpticalEffectsSpec, OPTICAL_COMPOSITE_MODEL_ID, OPTICAL_EFFECTS_MODEL_ID,
+    };
+
     presentation
         .validate()
         .map_err(|e| AppearanceError::Presentation(e.to_string()))?;
-    let spec_digest = presentation_spec_digest(presentation)
+    let exposure = presentation
+        .exposure()
         .map_err(|e| AppearanceError::Presentation(e.to_string()))?;
-    let gamut = presentation
-        .gamut_operator()
-        .map_err(|e| AppearanceError::Presentation(e.to_string()))?;
-    let tone = presentation
-        .tone_operator()
-        .map_err(|e| AppearanceError::Presentation(e.to_string()))?;
-
-    let mut exposed = Vec::with_capacity(scene.pixels.len());
-    for p in &scene.pixels {
-        match p.outcome_class {
-            OutcomeClass::HorizonEvent
-            | OutcomeClass::HorizonApproach
-            | OutcomeClass::AffineLimit
-            | OutcomeClass::Failed => {
-                exposed.push(ExposedLinearPixel::Black);
-            }
-            OutcomeClass::DiskHit => {
-                if p.rgb.r == 0.0 && p.rgb.g == 0.0 && p.rgb.b == 0.0 {
-                    exposed.push(ExposedLinearPixel::Black);
-                } else {
-                    exposed.push(ExposedLinearPixel::ExposedLinear {
-                        rgb: p.rgb,
-                        count_as_lit: true,
-                    });
-                }
-            }
-            OutcomeClass::Escaped => {
-                if p.rgb.r == 0.0 && p.rgb.g == 0.0 && p.rgb.b == 0.0 {
-                    // Identity black sky matches Gate 2D0 Absent → Black.
-                    exposed.push(ExposedLinearPixel::Black);
-                } else {
-                    exposed.push(ExposedLinearPixel::ExposedLinear {
-                        rgb: p.rgb,
-                        count_as_lit: false,
-                    });
-                }
-            }
-        }
-    }
-
-    present_exposed_linear_rgb(
-        scene.grid.width,
-        scene.grid.height,
-        &exposed,
-        gamut,
-        tone,
-        presentation_source_digest,
-        &spec_digest,
-    )
-    .map_err(|e| AppearanceError::Presentation(e.to_string()))
+    let exposed = expose_scene_appearance_frame(scene, &exposure)
+        .map_err(|e| AppearanceError::Optical(e.to_string()))?;
+    // Bypass optical (enabled=false) — bit-exact prior digests for EV=0.
+    let bypass = OpticalEffectsSpec {
+        schema_version: 1,
+        model_id: OPTICAL_EFFECTS_MODEL_ID.into(),
+        optical_preset_id: "bypass-off".into(),
+        enabled: false,
+        composite_model_id: OPTICAL_COMPOSITE_MODEL_ID.into(),
+        threshold_stops_above_middle_gray: 0.0,
+        knee_width_stops: 0.0,
+        redistribution_strength: 0.0,
+        w_core: 1.0,
+        w_bloom: 0.0,
+        w_veil: 0.0,
+        sigma_core_fraction: 0.01,
+        sigma_bloom_fraction: 0.02,
+        sigma_veil_fraction: 0.03,
+    };
+    let optical = apply_optical_effects(&exposed, &bypass)
+        .map_err(|e| AppearanceError::Optical(e.to_string()))?;
+    present_optical_exposed_frame(&optical, presentation, presentation_source_digest)
+        .map_err(|e| AppearanceError::Optical(e.to_string()))
 }
 
 /// A5 identity helpers: force disk identity + black environment.

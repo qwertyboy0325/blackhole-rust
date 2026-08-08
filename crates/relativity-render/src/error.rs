@@ -176,4 +176,18 @@ pub enum AppearanceError {
     Presentation(String),
     #[error("emission error: {0}")]
     Emission(String),
+    #[error("optical effects error: {0}")]
+    Optical(String),
+}
+
+#[derive(Debug, Error, Clone, PartialEq)]
+pub enum OpticalEffectsError {
+    #[error("invalid optical effects specification: {0}")]
+    InvalidSpec(String),
+    #[error("frame length mismatch")]
+    FrameLengthMismatch,
+    #[error("non-finite optical working signal: {0}")]
+    NonFinite(String),
+    #[error("optical convolution failure: {0}")]
+    Convolution(String),
 }
