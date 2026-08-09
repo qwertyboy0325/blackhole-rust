@@ -483,11 +483,11 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 && check_pass(&checks, "a4_no_diffraction_in_v1_candidates")
                 && check_pass(&checks, "optical_search_spec_digest_exact");
             // Tolerate dirty worktree during D2-C1/C2 implementation stop; ON pins are deferred.
-        let blocking_fail = checks.iter().any(|c| {
-            c.status == "FAIL"
-                && c.name != "worktree_clean"
-                && c.name != "optical_effects_spec_digest"
-        });
+            let blocking_fail = checks.iter().any(|c| {
+                c.status == "FAIL"
+                    && c.name != "worktree_clean"
+                    && c.name != "optical_effects_spec_digest"
+            });
             if core_ok && !blocking_fail {
                 (
                     "PHASE_B",
@@ -500,13 +500,13 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 ("PHASE_B", "FAIL", false, true, "OPTICAL_PIPELINE_FAIL")
             }
         } else if optical_frozen {
-        let opt_ok = check_pass(&checks, "frozen_optical_params_match_o05")
-            && check_pass(&checks, "optical_effects_spec_digest")
-            && check_pass(&checks, "optical_linear_frame_digest")
-            && check_pass(&checks, "optical_presentation_frame_digest")
-            && check_pass(&checks, "optical_authority_label")
-            && check_pass(&checks, "hero_optical_on_render_ok")
-            && check_pass(&checks, "optical_eval_uses_gate_budget");
+            let opt_ok = check_pass(&checks, "frozen_optical_params_match_o05")
+                && check_pass(&checks, "optical_effects_spec_digest")
+                && check_pass(&checks, "optical_linear_frame_digest")
+                && check_pass(&checks, "optical_presentation_frame_digest")
+                && check_pass(&checks, "optical_authority_label")
+                && check_pass(&checks, "hero_optical_on_render_ok")
+                && check_pass(&checks, "optical_eval_uses_gate_budget");
             let all_pass = checks.iter().all(|c| c.status == "PASS");
             if all_pass && sci_ok && pres_ok && opt_ok {
                 ("PHASE_B", "PASS", true, false, "OPTICAL_PIPELINE_PASS")
