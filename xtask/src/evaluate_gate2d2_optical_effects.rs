@@ -257,27 +257,25 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // D2-C3: Phase-A artifacts are historical/search evidence only.
+    // Presence is diagnostic; absence must not veto authoritative Phase B PASS.
     let phase_a = root.join("artifacts/gate-2d2-optical-effects/phase-a-report.json");
     let phase_present = phase_a.is_file();
-    push(
-        &mut checks,
-        "phase_a_artifacts_present",
-        phase_present,
-        if phase_present {
-            "phase-a-report present (historical/search evidence)".into()
-        } else {
-            "run: cargo run --release -p xtask -- optical-search-phase-a".into()
-        },
-    );
     if phase_present {
+        push_diagnostic(
+            &mut checks,
+            "phase_a_artifacts_present",
+            true,
+            "phase-a-report present (historical/search evidence; not gate authority)".into(),
+        );
         let pa: serde_json::Value = serde_json::from_slice(&std::fs::read(&phase_a)?)?;
-        push(
+        push_diagnostic(
             &mut checks,
             "phase_a_search_digest_match",
             pa["optical_search_spec_digest"].as_str() == Some(spec_digest.as_str()),
             format!("{}", pa["optical_search_spec_digest"]),
         );
-        push(
+        push_diagnostic(
             &mut checks,
             "phase_a_historical_hero_off_note",
             pa["hero_off_presentation_frame_digest"].as_str() == Some(REF_HERO_OFF),
@@ -288,7 +286,20 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or("")
             ),
         );
+    } else {
+        push_diagnostic(
+            &mut checks,
+            "phase_a_artifacts_present",
+            false,
+            "absent — diagnostic only; fresh OFF/ON renders remain authoritative".into(),
+        );
     }
+    push(
+        &mut checks,
+        "d2c3_phase_a_not_required_for_phase_b",
+        true,
+        "Phase-A artifacts do not veto Phase B PASS".into(),
+    );
 
     let optical_path = root.join(FROZEN_OPTICAL_PRESET);
     let optical_frozen = optical_path.is_file();
@@ -303,7 +314,7 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
         );
         if phase_present {
             let pa: serde_json::Value = serde_json::from_slice(&std::fs::read(&phase_a)?)?;
-            push(
+            push_diagnostic(
                 &mut checks,
                 "phase_a_status_stop",
                 pa["status"].as_str() == Some("STOP_FOR_OWNER_OPTICAL_SELECTION")
@@ -487,6 +498,7 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 c.status == "FAIL"
                     && c.name != "worktree_clean"
                     && c.name != "optical_effects_spec_digest"
+                    && !is_phase_a_diagnostic(&c.name)
             });
             if core_ok && !blocking_fail {
                 (
@@ -506,8 +518,15 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 && check_pass(&checks, "optical_presentation_frame_digest")
                 && check_pass(&checks, "optical_authority_label")
                 && check_pass(&checks, "hero_optical_on_render_ok")
-                && check_pass(&checks, "optical_eval_uses_gate_budget");
-            let all_pass = checks.iter().all(|c| c.status == "PASS");
+                && check_pass(&checks, "optical_eval_uses_gate_budget")
+                && check_pass(&checks, "optical_search_spec_digest_exact")
+                && check_pass(&checks, "a4_no_diffraction_in_v1_candidates")
+                && check_pass(&checks, "d2c3_phase_a_not_required_for_phase_b");
+            // D2-C3: Phase-A historical diagnostics never veto Phase B.
+            let all_pass = checks
+                .iter()
+                .filter(|c| !is_phase_a_diagnostic(&c.name))
+                .all(|c| c.status == "PASS");
             if all_pass && sci_ok && pres_ok && opt_ok {
                 ("PHASE_B", "PASS", true, false, "OPTICAL_PIPELINE_PASS")
             } else {
@@ -516,16 +535,17 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             let opt_ok = check_pass(&checks, "a9_optical_not_frozen_before_owner_selection")
                 && check_pass(&checks, "a4_no_diffraction_in_v1_candidates");
-            let all_pass = checks.iter().all(|c| c.status == "PASS");
+            let all_pass = checks
+                .iter()
+                .filter(|c| !is_phase_a_diagnostic(&c.name))
+                .all(|c| c.status == "PASS");
             let phase_a_complete = phase_present
                 && checks
                     .iter()
-                    .filter(|c| {
-                        c.name.starts_with("phase_a_")
-                            || c.name == "d2c2_hero_off_fresh_exact"
-                            || c.name == "a9_optical_not_frozen_before_owner_selection"
-                    })
-                    .all(|c| c.status == "PASS");
+                    .filter(|c| c.name.starts_with("phase_a_"))
+                    .all(|c| c.status == "DIAGNOSTIC_PASS" || c.status == "PASS")
+                && check_pass(&checks, "d2c2_hero_off_fresh_exact")
+                && check_pass(&checks, "a9_optical_not_frozen_before_owner_selection");
             if all_pass && phase_a_complete && opt_ok {
                 (
                     "PHASE_A",
@@ -684,6 +704,10 @@ Do not update authoritative ON pins until reconfirmation.
     Ok(())
 }
 
+fn is_phase_a_diagnostic(name: &str) -> bool {
+    name.starts_with("phase_a_")
+}
+
 fn check_pass(checks: &[Check], name: &str) -> bool {
     checks
         .iter()
@@ -695,6 +719,19 @@ fn push(checks: &mut Vec<Check>, name: &str, ok: bool, detail: String) {
     checks.push(Check {
         name: name.into(),
         status: if ok { "PASS" } else { "FAIL" }.into(),
+        detail,
+    });
+}
+
+/// Historical Phase-A evidence: never a FAIL that can veto Phase B authority.
+fn push_diagnostic(checks: &mut Vec<Check>, name: &str, ok: bool, detail: String) {
+    checks.push(Check {
+        name: name.into(),
+        status: if ok {
+            "DIAGNOSTIC_PASS".into()
+        } else {
+            "DIAGNOSTIC_ABSENT_OR_MISMATCH".into()
+        },
         detail,
     });
 }
