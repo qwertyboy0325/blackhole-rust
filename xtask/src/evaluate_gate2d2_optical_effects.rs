@@ -27,13 +27,13 @@ const OWNER_SELECTED_CANDIDATE: &str = "o05";
 const FROZEN_OPTICAL_PRESET: &str = "presets/optical/gargantua-optical-v1.toml";
 const RECONFIRM_MARKER: &str = "artifacts/gate-2d2-optical-effects/OWNER_OPTICAL_RECONFIRMATION.md";
 
-/// Phase B ON pins — historical freeze only. Do not treat as current authority while
-/// D2-C1 presentation semantics await owner optical reconfirmation.
+/// Phase B pins — frozen at D2-C1 corrected production implementation (gate 128² hero+optical).
+/// Spec + pre-tone linear unchanged vs prior freeze; presentation digests Horizon spill beauty.
 const REF_OPTICAL_EFFECTS_SPEC: &str =
     "e41d5c394d0056dc6738b75d42b3d0e1e19656eda5e82e542efaf01a8423972e";
 const REF_OPTICAL_LINEAR: &str = "110e11afa4104df4ac25b6b0d000b407277745ed91aad13270095e931b916958";
 const REF_OPTICAL_PRESENTATION: &str =
-    "8645c3af8de5d0cda35d80cf969e7622d83d382ee98e23071146afe67ff06d22";
+    "0e8f98d0b1358d894aa71c7dfe9f2b0974dff6984ae6c5eb0d7f48f459d7f539";
 
 #[derive(Serialize, Clone)]
 struct Check {
@@ -351,11 +351,9 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
             frozen.optical_preset_id == "gargantua-optical-v1",
             frozen.optical_preset_id.clone(),
         );
-        // Spec digest pin is historical freeze evidence; ON presentation pins stay deferred
-        // until owner reconfirms after D2-C1 horizon-spill presentation fix.
         push(
             &mut checks,
-            "optical_effects_spec_digest_historical",
+            "optical_effects_spec_digest",
             is_real_hex_pin(REF_OPTICAL_EFFECTS_SPEC) && frozen_digest == REF_OPTICAL_EFFECTS_SPEC,
             format!("got={frozen_digest} want={REF_OPTICAL_EFFECTS_SPEC}"),
         );
@@ -485,11 +483,11 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 && check_pass(&checks, "a4_no_diffraction_in_v1_candidates")
                 && check_pass(&checks, "optical_search_spec_digest_exact");
             // Tolerate dirty worktree during D2-C1/C2 implementation stop; ON pins are deferred.
-            let blocking_fail = checks.iter().any(|c| {
-                c.status == "FAIL"
-                    && c.name != "worktree_clean"
-                    && c.name != "optical_effects_spec_digest_historical"
-            });
+        let blocking_fail = checks.iter().any(|c| {
+            c.status == "FAIL"
+                && c.name != "worktree_clean"
+                && c.name != "optical_effects_spec_digest"
+        });
             if core_ok && !blocking_fail {
                 (
                     "PHASE_B",
@@ -502,13 +500,13 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
                 ("PHASE_B", "FAIL", false, true, "OPTICAL_PIPELINE_FAIL")
             }
         } else if optical_frozen {
-            let opt_ok = check_pass(&checks, "frozen_optical_params_match_o05")
-                && check_pass(&checks, "optical_effects_spec_digest_historical")
-                && check_pass(&checks, "optical_linear_frame_digest")
-                && check_pass(&checks, "optical_presentation_frame_digest")
-                && check_pass(&checks, "optical_authority_label")
-                && check_pass(&checks, "hero_optical_on_render_ok")
-                && check_pass(&checks, "optical_eval_uses_gate_budget");
+        let opt_ok = check_pass(&checks, "frozen_optical_params_match_o05")
+            && check_pass(&checks, "optical_effects_spec_digest")
+            && check_pass(&checks, "optical_linear_frame_digest")
+            && check_pass(&checks, "optical_presentation_frame_digest")
+            && check_pass(&checks, "optical_authority_label")
+            && check_pass(&checks, "hero_optical_on_render_ok")
+            && check_pass(&checks, "optical_eval_uses_gate_budget");
             let all_pass = checks.iter().all(|c| c.status == "PASS");
             if all_pass && sci_ok && pres_ok && opt_ok {
                 ("PHASE_B", "PASS", true, false, "OPTICAL_PIPELINE_PASS")
