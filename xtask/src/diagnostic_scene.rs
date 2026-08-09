@@ -11,6 +11,18 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const DIAGNOSTIC_NUMERICAL_PROFILE_ID: &str = "gate-1b2-diagnostic-v1";
+/// High-res cinematic budget: same tolerances as gate-1b2, longer affine limit.
+/// Required for ≥1024² hero framing where critical-curve rays exceed λ=120.
+pub const DIAGNOSTIC_HIGHRES_NUMERICAL_PROFILE_ID: &str = "gate-1b2-diagnostic-highres-v1";
+pub const DIAGNOSTIC_HIGHRES_AFFINE_LIMIT: f64 = 400.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticNumericalBudget {
+    /// Canonical gate budget (`affine_limit = 120`).
+    Gate,
+    /// High-res owner/preview budget (`affine_limit = 400`).
+    HighRes,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiagnosticNumericalProfile {
@@ -37,6 +49,26 @@ pub fn gate_1b2_diagnostic_integrator() -> Result<Dop853Config, Box<dyn std::err
     integrator.horizon_proximity = HorizonProximityPolicy::enabled(1e-4)?;
     integrator.event_arming = EventArmingPolicy::after(1e-12)?;
     Ok(integrator)
+}
+
+pub fn diagnostic_integrator_for_budget(
+    budget: DiagnosticNumericalBudget,
+) -> Result<Dop853Config, Box<dyn std::error::Error>> {
+    let mut integrator = gate_1b2_diagnostic_integrator()?;
+    match budget {
+        DiagnosticNumericalBudget::Gate => {}
+        DiagnosticNumericalBudget::HighRes => {
+            integrator.affine_limit = DIAGNOSTIC_HIGHRES_AFFINE_LIMIT;
+        }
+    }
+    Ok(integrator)
+}
+
+pub fn numerical_profile_id_for_budget(budget: DiagnosticNumericalBudget) -> &'static str {
+    match budget {
+        DiagnosticNumericalBudget::Gate => DIAGNOSTIC_NUMERICAL_PROFILE_ID,
+        DiagnosticNumericalBudget::HighRes => DIAGNOSTIC_HIGHRES_NUMERICAL_PROFILE_ID,
+    }
 }
 
 pub fn numerical_profile_from_integrator(cfg: &Dop853Config) -> DiagnosticNumericalProfile {
@@ -102,11 +134,19 @@ pub fn numerical_profile_digest(profile: &DiagnosticNumericalProfile) -> String 
 
 /// Build the canonical Gate 1B2 diagnostic scene for the resolved grid.
 ///
-/// Only `grid` differs across tiers; integrator/camera/disk/escape semantics
-/// are identical.
+/// Only `grid` differs across named tiers; integrator/camera/disk/escape
+/// semantics follow `budget` (gate vs high-res affine limit).
 pub fn build_diagnostic_trace_scene(
     preset: &Preset,
     grid: TraceGrid,
+) -> Result<(TraceScene, DiagnosticNumericalProfile), Box<dyn std::error::Error>> {
+    build_diagnostic_trace_scene_with_budget(preset, grid, DiagnosticNumericalBudget::Gate)
+}
+
+pub fn build_diagnostic_trace_scene_with_budget(
+    preset: &Preset,
+    grid: TraceGrid,
+    budget: DiagnosticNumericalBudget,
 ) -> Result<(TraceScene, DiagnosticNumericalProfile), Box<dyn std::error::Error>> {
     let mass = preset.spacetime.mass;
     let spin = preset.spacetime.spin_a_over_m * mass;
@@ -115,8 +155,10 @@ pub fn build_diagnostic_trace_scene(
     let disk = ThinDiskGeometry::new((r_plus + 1.5).max(3.0 * mass), preset.disk.outer_radius_m);
     disk.validate(&kerr)?;
 
-    let integrator = gate_1b2_diagnostic_integrator()?;
-    let numerical_profile = numerical_profile_from_integrator(&integrator);
+    let integrator = diagnostic_integrator_for_budget(budget)?;
+    let mut numerical_profile = numerical_profile_from_integrator(&integrator);
+    numerical_profile.profile_id = numerical_profile_id_for_budget(budget).into();
+    numerical_profile.digest = numerical_profile_digest(&numerical_profile);
 
     let scene = TraceScene {
         kerr,
@@ -181,5 +223,34 @@ mod tests {
         cfg2.horizon_proximity = HorizonProximityPolicy::enabled(1e-3).unwrap();
         let hz = numerical_profile_from_integrator(&cfg2);
         assert_ne!(base.digest, hz.digest);
+    }
+
+    #[test]
+    fn highres_budget_raises_affine_limit_and_digest() {
+        let gate = numerical_profile_from_integrator(&gate_1b2_diagnostic_integrator().unwrap());
+        let high = numerical_profile_from_integrator(
+            &diagnostic_integrator_for_budget(DiagnosticNumericalBudget::HighRes).unwrap(),
+        );
+        assert_eq!(gate.affine_limit, 120.0);
+        assert_eq!(high.affine_limit, DIAGNOSTIC_HIGHRES_AFFINE_LIMIT);
+        assert_ne!(gate.digest, high.digest);
+    }
+
+    #[test]
+    fn default_scene_builder_uses_gate_budget_not_highres() {
+        let gate = diagnostic_integrator_for_budget(DiagnosticNumericalBudget::Gate).unwrap();
+        let def = gate_1b2_diagnostic_integrator().unwrap();
+        assert_eq!(gate.affine_limit, 120.0);
+        assert_eq!(def.affine_limit, 120.0);
+        assert_eq!(
+            numerical_profile_id_for_budget(DiagnosticNumericalBudget::Gate),
+            DIAGNOSTIC_NUMERICAL_PROFILE_ID
+        );
+        assert_eq!(
+            numerical_profile_id_for_budget(DiagnosticNumericalBudget::HighRes),
+            DIAGNOSTIC_HIGHRES_NUMERICAL_PROFILE_ID
+        );
+        // HighRes is an explicit enum arm only — no resolution threshold lives here.
+        assert_eq!(DIAGNOSTIC_HIGHRES_AFFINE_LIMIT, 400.0);
     }
 }

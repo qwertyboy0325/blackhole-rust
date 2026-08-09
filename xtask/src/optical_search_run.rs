@@ -1,5 +1,6 @@
 //! Gate 2D2 Phase A: deterministic optical candidate ladder → owner selection.
 
+use crate::diagnostic_scene::DiagnosticNumericalBudget;
 use crate::optical_search::{
     expand_optical_candidates, load_optical_search_spec, optical_search_spec_digest,
     write_optical_preset_toml,
@@ -80,6 +81,7 @@ pub fn run_phase_a(threads: Option<usize>) -> Result<(), Box<dyn std::error::Err
         false,
         Some(HERO_CAMERA),
         true,
+        DiagnosticNumericalBudget::Gate,
     )?;
 
     let hero_off_exact = rendered.report.presentation_frame_digest == REF_HERO_OFF;
@@ -222,4 +224,116 @@ Diffraction / starburst remain deferred to 2D2B.
 
     println!("{}", serde_json::to_string_pretty(&phase)?);
     Err("STOP_FOR_OWNER_OPTICAL_SELECTION".into())
+}
+
+/// Parse explicit numerical budget for optical-preview (never inferred from resolution).
+pub fn parse_preview_numerical_budget(
+    label: &str,
+) -> Result<DiagnosticNumericalBudget, Box<dyn std::error::Error>> {
+    match label {
+        "gate" | "gate-1b2-diagnostic-v1" => Ok(DiagnosticNumericalBudget::Gate),
+        "highres" | "gate-1b2-diagnostic-highres-v1" => Ok(DiagnosticNumericalBudget::HighRes),
+        other => Err(format!("unknown --numerical-budget {other:?}; expected gate|highres").into()),
+    }
+}
+
+/// One-shot optical beauty at custom resolution (owner preview; not authoritative).
+pub fn run_preview(
+    optical_preset: &str,
+    width: u32,
+    height: u32,
+    output_dir: &str,
+    threads: Option<usize>,
+    camera: Option<&str>,
+    numerical_budget: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::optical_search::load_optical_preset_toml;
+
+    let root = workspace_root()?;
+    let out = if std::path::Path::new(output_dir).is_absolute() {
+        PathBuf::from(output_dir)
+    } else {
+        root.join(output_dir)
+    };
+    std::fs::create_dir_all(&out)?;
+
+    let camera_path = camera.unwrap_or(HERO_CAMERA);
+    let optical = load_optical_preset_toml(&root.join(optical_preset))?;
+    let budget = parse_preview_numerical_budget(numerical_budget)?;
+
+    let rendered = render(
+        PHYSICAL,
+        APPEARANCE,
+        PRESENTATION,
+        None,
+        Some(width),
+        Some(height),
+        out.to_str().ok_or("path")?,
+        true,
+        CliExecution::Parallel,
+        threads.or(Some(8)),
+        false,
+        false,
+        Some(camera_path),
+        true,
+        budget,
+    )?;
+
+    let presentation = load_presentation_spec(&root.join(PRESENTATION))?;
+    let exposure = presentation.exposure()?;
+    let exposed = expose_scene_appearance_frame(&rendered.scene_frame, &exposure)
+        .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })?;
+    let optical_frame = apply_optical_effects(&exposed, &optical)
+        .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })?;
+    let presented = present_optical_exposed_frame(
+        &optical_frame,
+        &presentation,
+        &rendered.scene_frame.scene_appearance_digest,
+    )
+    .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })?;
+    write_beauty_png(&out.join("beauty-scene-srgb16.png"), &presented)?;
+
+    let report = serde_json::json!({
+        "optical_preset": optical_preset,
+        "optical_preset_id": optical.optical_preset_id,
+        "width": width,
+        "height": height,
+        "camera": camera_path,
+        "numerical_budget": match budget {
+            DiagnosticNumericalBudget::Gate => "gate-1b2-diagnostic-v1",
+            DiagnosticNumericalBudget::HighRes => "gate-1b2-diagnostic-highres-v1",
+        },
+        "numerical_budget_explicit": numerical_budget,
+        "optical_effects_spec_digest": optical_effects_spec_digest(&optical)?,
+        "optical_linear_frame_digest": optical_frame.optical_linear_frame_digest,
+        "presentation_frame_digest": presented.presentation_frame_digest,
+        "metrics": optical_frame.metrics,
+        "authority_label": AUTHORITY_LABEL,
+        "note": "owner preview; not scientific authority. highres (λ=400) requires explicit --numerical-budget highres.",
+    });
+    std::fs::write(
+        out.join("optical-preview-report.json"),
+        serde_json::to_string_pretty(&report)?,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod preview_budget_tests {
+    use super::*;
+
+    #[test]
+    fn preview_budget_defaults_and_aliases() {
+        assert_eq!(
+            parse_preview_numerical_budget("gate").unwrap(),
+            DiagnosticNumericalBudget::Gate
+        );
+        assert_eq!(
+            parse_preview_numerical_budget("highres").unwrap(),
+            DiagnosticNumericalBudget::HighRes
+        );
+        assert!(parse_preview_numerical_budget("auto").is_err());
+        assert!(parse_preview_numerical_budget("1024").is_err());
+    }
 }

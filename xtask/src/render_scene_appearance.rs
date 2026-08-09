@@ -1,7 +1,9 @@
 //! Gate 2D1: scene appearance (disk modulation + celestial environment) → RGB16 beauty.
 
 use crate::build_meta::{require_release_execution, BuildExecutionMetadata};
-use crate::diagnostic_scene::build_diagnostic_trace_scene;
+use crate::diagnostic_scene::{
+    build_diagnostic_trace_scene_with_budget, DiagnosticNumericalBudget,
+};
 use crate::preset::load_preset;
 use crate::render_presentation::{load_presentation_spec, verify_beauty_png, write_beauty_png};
 use crate::render_tier::{resolve_render_plan, DiagnosticRenderTier};
@@ -274,6 +276,7 @@ pub fn run(
         visual_semantic_diagnostics,
         camera_path,
         true,
+        DiagnosticNumericalBudget::Gate,
     )?;
     println!("{}", serde_json::to_string_pretty(&rendered.report)?);
     Ok(())
@@ -296,6 +299,7 @@ pub fn render(
     visual_semantic_diagnostics: bool,
     camera_path: Option<&str>,
     print_suppressed: bool,
+    numerical_budget: DiagnosticNumericalBudget,
 ) -> Result<RenderedSceneAppearance, Box<dyn std::error::Error>> {
     let _ = print_suppressed;
     let t0 = Instant::now();
@@ -339,12 +343,13 @@ pub fn render(
         return Err("CIE table SHA-256 mismatch".into());
     }
 
-    let (scene, _) = build_diagnostic_trace_scene(
+    let (scene, _) = build_diagnostic_trace_scene_with_budget(
         &preset,
         TraceGrid {
             width: plan.width,
             height: plan.height,
         },
+        numerical_budget,
     )?;
     let bounds = relativity_render::ResolvedDiskBounds::new(scene.disk.r_inner, scene.disk.r_outer)
         .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })?;

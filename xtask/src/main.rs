@@ -360,6 +360,25 @@ enum Commands {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Owner preview: render scene + optical preset at custom resolution.
+    OpticalPreview {
+        #[arg(long)]
+        optical: String,
+        #[arg(long)]
+        width: u32,
+        #[arg(long)]
+        height: u32,
+        #[arg(long)]
+        output_dir: String,
+        #[arg(long)]
+        threads: Option<usize>,
+        #[arg(long)]
+        camera: Option<String>,
+        /// Explicit numerical budget: `gate` (λ=120) or `highres` (λ=400). Default `gate`.
+        /// Never inferred from resolution.
+        #[arg(long, default_value = "gate")]
+        numerical_budget: String,
+    },
     /// Emit canonical Gate 1B1 corpus JSON (numerical records; for determinism).
     CorpusReport {
         #[arg(long)]
@@ -756,6 +775,23 @@ fn main() {
         }
         Commands::CameraSearchPhaseA { threads } => camera_search_run::run_phase_a(threads),
         Commands::OpticalSearchPhaseA { threads } => optical_search_run::run_phase_a(threads),
+        Commands::OpticalPreview {
+            optical,
+            width,
+            height,
+            output_dir,
+            threads,
+            camera,
+            numerical_budget,
+        } => optical_search_run::run_preview(
+            &optical,
+            width,
+            height,
+            &output_dir,
+            threads,
+            camera.as_deref(),
+            &numerical_budget,
+        ),
         Commands::CorpusReport { scope } => {
             if scope == "gate-1b1" {
                 corpus_report::run()

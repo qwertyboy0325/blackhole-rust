@@ -281,13 +281,12 @@ fn luma_nn(rgb: LinearRgb) -> f64 {
     REC709_LUMA_WR * rgb.r + REC709_LUMA_WG * rgb.g + REC709_LUMA_WB * rgb.b
 }
 
-struct Kernel {
-    radius: i32,
-    /// Packed (di, dj, weight) with sum(weights) == 1.
-    taps: Vec<(i32, i32, f64)>,
+struct SeparableGaussian {
+    /// 1D taps (offset, weight), sum == 1.
+    taps: Vec<(i32, f64)>,
 }
 
-fn gaussian_kernel(sigma_px: f64) -> Result<Kernel, OpticalEffectsError> {
+fn gaussian_1d(sigma_px: f64) -> Result<SeparableGaussian, OpticalEffectsError> {
     if !(sigma_px.is_finite() && sigma_px > 0.0) {
         return Err(OpticalEffectsError::InvalidSpec(
             "sigma_px must be finite > 0".into(),
@@ -296,86 +295,60 @@ fn gaussian_kernel(sigma_px: f64) -> Result<Kernel, OpticalEffectsError> {
     let radius = (3.0 * sigma_px).ceil().max(1.0) as i32;
     let mut taps = Vec::new();
     let mut sum = 0.0;
-    for dj in -radius..=radius {
-        for di in -radius..=radius {
-            let r2 = f64::from(di * di + dj * dj);
-            let w = (-r2 / (2.0 * sigma_px * sigma_px)).exp();
-            if w > 0.0 {
-                taps.push((di, dj, w));
-                sum += w;
-            }
-        }
+    for i in -radius..=radius {
+        let w = (-f64::from(i * i) / (2.0 * sigma_px * sigma_px)).exp();
+        taps.push((i, w));
+        sum += w;
     }
     if !(sum > 0.0) {
         return Err(OpticalEffectsError::Convolution(
-            "gaussian kernel sum is zero".into(),
+            "1D gaussian kernel sum is zero".into(),
         ));
     }
     for t in &mut taps {
-        t.2 /= sum;
+        t.1 /= sum;
     }
-    Ok(Kernel { radius, taps })
+    Ok(SeparableGaussian { taps })
 }
 
-fn mix_kernels(specs: &[(f64, f64)], // (weight, sigma_px)
-) -> Result<Kernel, OpticalEffectsError> {
-    let mut max_r = 0i32;
-    let mut parts = Vec::new();
-    for &(w, sigma) in specs {
-        if w == 0.0 {
-            continue;
-        }
-        let k = gaussian_kernel(sigma)?;
-        max_r = max_r.max(k.radius);
-        parts.push((w, k));
-    }
-    if parts.is_empty() {
-        return Err(OpticalEffectsError::InvalidSpec(
-            "all PSF mixture weights are zero".into(),
-        ));
-    }
-    // Accumulate on a dense grid then renormalize (should already be ~1).
-    let side = (2 * max_r + 1) as usize;
-    let mut acc = vec![0.0_f64; side * side];
-    for (w, k) in &parts {
-        for &(di, dj, tw) in &k.taps {
-            let x = (di + max_r) as usize;
-            let y = (dj + max_r) as usize;
-            acc[y * side + x] += w * tw;
-        }
-    }
-    let sum: f64 = acc.iter().sum();
-    if !(sum > 0.0) {
-        return Err(OpticalEffectsError::Convolution(
-            "mixed kernel sum is zero".into(),
-        ));
-    }
-    let mut taps = Vec::new();
-    for dj in -max_r..=max_r {
-        for di in -max_r..=max_r {
-            let x = (di + max_r) as usize;
-            let y = (dj + max_r) as usize;
-            let w = acc[y * side + x] / sum;
-            if w > 0.0 {
-                taps.push((di, dj, w));
-            }
-        }
-    }
-    Ok(Kernel {
-        radius: max_r,
-        taps,
-    })
-}
-
-fn convolve_rgb(
+/// Separable Gaussian convolution with D2-A6 zero exterior (no edge renormalization).
+fn convolve_separable_rgb(
     width: u32,
     height: u32,
     src: &[LinearRgb],
-    kernel: &Kernel,
-) -> Result<(Vec<LinearRgb>, f64), OpticalEffectsError> {
+    kernel: &SeparableGaussian,
+) -> Result<Vec<LinearRgb>, OpticalEffectsError> {
     let n = src.len();
     if n != width as usize * height as usize {
         return Err(OpticalEffectsError::FrameLengthMismatch);
+    }
+    let mut tmp = vec![
+        LinearRgb {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0
+        };
+        n
+    ];
+    // Horizontal pass.
+    for row in 0..height as i32 {
+        for col in 0..width as i32 {
+            let mut r = 0.0;
+            let mut g = 0.0;
+            let mut b = 0.0;
+            for &(di, w) in &kernel.taps {
+                let cc = col + di;
+                if cc < 0 || cc >= width as i32 {
+                    continue;
+                }
+                let j = (row as u32 * width + cc as u32) as usize;
+                let p = src[j];
+                r += w * p.r;
+                g += w * p.g;
+                b += w * p.b;
+            }
+            tmp[(row as u32 * width + col as u32) as usize] = LinearRgb { r, g, b };
+        }
     }
     let mut out = vec![
         LinearRgb {
@@ -385,40 +358,75 @@ fn convolve_rgb(
         };
         n
     ];
-    let mut mass_in = 0.0;
-    let mut mass_out = 0.0;
+    // Vertical pass.
     for row in 0..height as i32 {
         for col in 0..width as i32 {
-            let idx = (row as u32 * width + col as u32) as usize;
-            let s = src[idx];
-            let y = luma_nn(s);
-            mass_in += y;
             let mut r = 0.0;
             let mut g = 0.0;
             let mut b = 0.0;
-            for &(di, dj, w) in &kernel.taps {
-                let cc = col + di;
+            for &(dj, w) in &kernel.taps {
                 let rr = row + dj;
-                if cc < 0 || rr < 0 || cc >= width as i32 || rr >= height as i32 {
-                    // D2-A6: outside = 0; no edge renormalization.
+                if rr < 0 || rr >= height as i32 {
                     continue;
                 }
-                let j = (rr as u32 * width + cc as u32) as usize;
-                let p = src[j];
+                let j = (rr as u32 * width + col as u32) as usize;
+                let p = tmp[j];
                 r += w * p.r;
                 g += w * p.g;
                 b += w * p.b;
             }
-            out[idx] = LinearRgb { r, g, b };
-            mass_out += luma_nn(out[idx]);
+            out[(row as u32 * width + col as u32) as usize] = LinearRgb { r, g, b };
         }
     }
+    Ok(out)
+}
+
+/// Mixture of Gaussians: Σ w_i (G_i * src), each G separable. Weights must sum to 1.
+fn convolve_mixture_rgb(
+    width: u32,
+    height: u32,
+    src: &[LinearRgb],
+    parts: &[(f64, f64)], // (weight, sigma_px)
+) -> Result<(Vec<LinearRgb>, f64), OpticalEffectsError> {
+    let n = src.len();
+    if n != width as usize * height as usize {
+        return Err(OpticalEffectsError::FrameLengthMismatch);
+    }
+    let mass_in: f64 = src.iter().map(|p| luma_nn(*p)).sum();
+    let mut acc = vec![
+        LinearRgb {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0
+        };
+        n
+    ];
+    let mut used = false;
+    for &(w, sigma) in parts {
+        if w == 0.0 {
+            continue;
+        }
+        used = true;
+        let k = gaussian_1d(sigma)?;
+        let blurred = convolve_separable_rgb(width, height, src, &k)?;
+        for i in 0..n {
+            acc[i].r += w * blurred[i].r;
+            acc[i].g += w * blurred[i].g;
+            acc[i].b += w * blurred[i].b;
+        }
+    }
+    if !used {
+        return Err(OpticalEffectsError::InvalidSpec(
+            "all PSF mixture weights are zero".into(),
+        ));
+    }
+    let mass_out: f64 = acc.iter().map(|p| luma_nn(*p)).sum();
     let retained = if mass_in > 0.0 {
         mass_out / mass_in
     } else {
         1.0
     };
-    Ok((out, retained))
+    Ok((acc, retained))
 }
 
 /// Apply redistributive highlight PSF optics (or bypass if disabled).
@@ -468,11 +476,6 @@ pub fn apply_optical_effects(
     }
 
     let min_dim = f64::from(exposed.width.min(exposed.height));
-    let kernel = mix_kernels(&[
-        (spec.w_core, spec.sigma_core_fraction * min_dim),
-        (spec.w_bloom, spec.sigma_bloom_fraction * min_dim),
-        (spec.w_veil, spec.sigma_veil_fraction * min_dim),
-    ])?;
 
     let mut highlight = vec![
         LinearRgb {
@@ -534,7 +537,16 @@ pub fn apply_optical_effects(
         };
     }
 
-    let (bloom, retained) = convolve_rgb(exposed.width, exposed.height, &bloom_src, &kernel)?;
+    let (bloom, retained) = convolve_mixture_rgb(
+        exposed.width,
+        exposed.height,
+        &bloom_src,
+        &[
+            (spec.w_core, spec.sigma_core_fraction * min_dim),
+            (spec.w_bloom, spec.sigma_bloom_fraction * min_dim),
+            (spec.w_veil, spec.sigma_veil_fraction * min_dim),
+        ],
+    )?;
 
     let mut out_pixels = Vec::with_capacity(n);
     let mut peak_after = 0.0_f64;
@@ -809,9 +821,249 @@ mod tests {
     }
 
     #[test]
-    fn gaussian_kernel_normalized() {
-        let k = gaussian_kernel(2.0).unwrap();
-        let sum: f64 = k.taps.iter().map(|t| t.2).sum();
+    fn gaussian_1d_kernel_normalized() {
+        let k = gaussian_1d(2.0).unwrap();
+        let sum: f64 = k.taps.iter().map(|t| t.1).sum();
         assert!((sum - 1.0).abs() < 1e-12);
+    }
+
+    /// Dense reference: K[di,dj] = kx[di]*ky[dj] (outer product of the same 1D taps),
+    /// zero exterior, no edge renormalization — proves separable factorization.
+    fn convolve_dense_outer_product_rgb(
+        width: u32,
+        height: u32,
+        src: &[LinearRgb],
+        kernel: &SeparableGaussian,
+    ) -> Vec<LinearRgb> {
+        let n = src.len();
+        let mut out = vec![
+            LinearRgb {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0
+            };
+            n
+        ];
+        for row in 0..height as i32 {
+            for col in 0..width as i32 {
+                let mut r = 0.0;
+                let mut g = 0.0;
+                let mut b = 0.0;
+                for &(dj, wj) in &kernel.taps {
+                    let rr = row + dj;
+                    if rr < 0 || rr >= height as i32 {
+                        continue;
+                    }
+                    for &(di, wi) in &kernel.taps {
+                        let cc = col + di;
+                        if cc < 0 || cc >= width as i32 {
+                            continue;
+                        }
+                        let w = wi * wj;
+                        let j = (rr as u32 * width + cc as u32) as usize;
+                        let p = src[j];
+                        r += w * p.r;
+                        g += w * p.g;
+                        b += w * p.b;
+                    }
+                }
+                out[(row as u32 * width + col as u32) as usize] = LinearRgb { r, g, b };
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn separable_matches_dense_outer_product_on_linear_frame() {
+        let width = 48u32;
+        let height = 40u32;
+        let n = (width * height) as usize;
+        let mut src = vec![
+            LinearRgb {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0
+            };
+            n
+        ];
+        // Deterministic impulse + small ramp (linear optical working space).
+        src[(20 * width + 24) as usize] = LinearRgb {
+            r: 3.0,
+            g: 2.5,
+            b: 1.75,
+        };
+        src[(12 * width + 8) as usize] = LinearRgb {
+            r: 0.4,
+            g: 0.2,
+            b: 0.1,
+        };
+        for i in 0..n {
+            let x = (i as f64) * 1e-4;
+            src[i].r += x;
+            src[i].g += 0.5 * x;
+            src[i].b += 0.25 * x;
+        }
+
+        let sigma = 2.5_f64;
+        let k = gaussian_1d(sigma).unwrap();
+        let dense = convolve_dense_outer_product_rgb(width, height, &src, &k);
+        let sep = convolve_separable_rgb(width, height, &src, &k).unwrap();
+
+        let mut max_abs = 0.0_f64;
+        let mut sum_sq = 0.0_f64;
+        let mut luma_dense = 0.0_f64;
+        let mut luma_sep = 0.0_f64;
+        for i in 0..n {
+            let dr = (dense[i].r - sep[i].r).abs();
+            let dg = (dense[i].g - sep[i].g).abs();
+            let db = (dense[i].b - sep[i].b).abs();
+            max_abs = max_abs.max(dr).max(dg).max(db);
+            sum_sq += dr * dr + dg * dg + db * db;
+            luma_dense += luma_nn(dense[i]);
+            luma_sep += luma_nn(sep[i]);
+        }
+        let rms = (sum_sq / (3.0 * n as f64)).sqrt();
+        let integrated_luminance_difference = (luma_dense - luma_sep).abs();
+
+        // Separable factorization of the same 1D taps must match dense outer product
+        // to near machine precision on this fixture.
+        assert!(
+            max_abs < 1e-12,
+            "max_abs_error={max_abs} rms={rms} dL={integrated_luminance_difference}"
+        );
+        assert!(rms < 1e-13, "rms={rms}");
+        assert!(
+            integrated_luminance_difference < 1e-12,
+            "integrated_luminance_difference={integrated_luminance_difference}"
+        );
+    }
+
+    #[test]
+    fn mixture_separable_matches_weighted_dense_outer_products() {
+        let width = 32u32;
+        let height = 32u32;
+        let n = (width * height) as usize;
+        let mut src = vec![
+            LinearRgb {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0
+            };
+            n
+        ];
+        src[(16 * width + 16) as usize] = LinearRgb {
+            r: 5.0,
+            g: 4.0,
+            b: 3.0,
+        };
+
+        let parts = [(0.2, 1.0), (0.5, 2.0), (0.3, 4.0)];
+        let (sep, _) = convolve_mixture_rgb(width, height, &src, &parts).unwrap();
+
+        let mut ref_acc = vec![
+            LinearRgb {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0
+            };
+            n
+        ];
+        for &(w, sigma) in &parts {
+            let k = gaussian_1d(sigma).unwrap();
+            let d = convolve_dense_outer_product_rgb(width, height, &src, &k);
+            for i in 0..n {
+                ref_acc[i].r += w * d[i].r;
+                ref_acc[i].g += w * d[i].g;
+                ref_acc[i].b += w * d[i].b;
+            }
+        }
+
+        let mut max_abs = 0.0_f64;
+        let mut sum_sq = 0.0_f64;
+        let mut luma_ref = 0.0_f64;
+        let mut luma_sep = 0.0_f64;
+        for i in 0..n {
+            let dr = (ref_acc[i].r - sep[i].r).abs();
+            let dg = (ref_acc[i].g - sep[i].g).abs();
+            let db = (ref_acc[i].b - sep[i].b).abs();
+            max_abs = max_abs.max(dr).max(dg).max(db);
+            sum_sq += dr * dr + dg * dg + db * db;
+            luma_ref += luma_nn(ref_acc[i]);
+            luma_sep += luma_nn(sep[i]);
+        }
+        let rms = (sum_sq / (3.0 * n as f64)).sqrt();
+        let d_luma = (luma_ref - luma_sep).abs();
+        assert!(max_abs < 1e-12, "max_abs={max_abs} rms={rms} dL={d_luma}");
+        assert!(rms < 1e-13);
+        assert!(d_luma < 1e-12);
+    }
+
+    #[test]
+    fn optical_bypass_is_identity_on_exposed_frame() {
+        let exposed = ExposedSceneLinearFrame {
+            width: 2,
+            height: 2,
+            pixels: vec![
+                ExposedSceneLinearPixel {
+                    rgb: LinearRgb {
+                        r: 0.5,
+                        g: 0.4,
+                        b: 0.3,
+                    },
+                    outcome_class: OutcomeClass::DiskHit,
+                },
+                ExposedSceneLinearPixel {
+                    rgb: LinearRgb {
+                        r: 1.2,
+                        g: 0.9,
+                        b: 0.6,
+                    },
+                    outcome_class: OutcomeClass::Escaped,
+                },
+                ExposedSceneLinearPixel {
+                    rgb: LinearRgb {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                    },
+                    outcome_class: OutcomeClass::HorizonEvent,
+                },
+                ExposedSceneLinearPixel {
+                    rgb: LinearRgb {
+                        r: 0.25,
+                        g: 0.25,
+                        b: 0.25,
+                    },
+                    outcome_class: OutcomeClass::DiskHit,
+                },
+            ],
+            source_scene_appearance_digest: "test".into(),
+            exposure_ev: 0.0,
+            middle_gray_luminance_cd_m2: 0.18,
+        };
+        let spec = OpticalEffectsSpec {
+            schema_version: 1,
+            model_id: OPTICAL_EFFECTS_MODEL_ID.into(),
+            optical_preset_id: "off".into(),
+            enabled: false,
+            composite_model_id: OPTICAL_COMPOSITE_MODEL_ID.into(),
+            threshold_stops_above_middle_gray: 1.0,
+            knee_width_stops: 1.0,
+            redistribution_strength: 0.5,
+            w_core: 0.2,
+            w_bloom: 0.5,
+            w_veil: 0.3,
+            sigma_core_fraction: 0.01,
+            sigma_bloom_fraction: 0.04,
+            sigma_veil_fraction: 0.12,
+        };
+        let out = apply_optical_effects(&exposed, &spec).unwrap();
+        assert_eq!(out.metrics.affected_pixel_fraction, 0.0);
+        for (a, b) in exposed.pixels.iter().zip(out.pixels.iter()) {
+            assert_eq!(a.rgb.r, b.rgb.r);
+            assert_eq!(a.rgb.g, b.rgb.g);
+            assert_eq!(a.rgb.b, b.rgb.b);
+            assert_eq!(a.outcome_class, b.outcome_class);
+        }
     }
 }
