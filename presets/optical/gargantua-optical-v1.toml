@@ -1,0 +1,20 @@
+# Gate 2D2 HERO optical preset — owner-selected production look (D2-A9 Phase B).
+# Frozen from Phase A candidate o05 (highlight-focused).
+# Owner-reconfirmed after D2-C1 Horizon spill presentation fix (corrected contact).
+# Authority: PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY.
+# Diffraction / starburst deferred to 2D2B.
+schema_version = 1
+model_id = "optical-effects-model-v1"
+optical_preset_id = "gargantua-optical-v1"
+description = "Owner-selected optical look from Phase A candidate o05 (highlight-focused)"
+enabled = true
+composite_model_id = "redistributive-highlight-psf-v1"
+threshold_stops_above_middle_gray = 2.25
+knee_width_stops = 0.6
+redistribution_strength = 0.55
+w_core = 0.25
+w_bloom = 0.55
+w_veil = 0.2
+sigma_core_fraction = 0.005
+sigma_bloom_fraction = 0.025
+sigma_veil_fraction = 0.08

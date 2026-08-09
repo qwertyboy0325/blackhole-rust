@@ -9,6 +9,7 @@ use crate::camera_search::{
     SearchCandidate,
 };
 use crate::composition_metrics::composition_metrics_from_scene;
+use crate::diagnostic_scene::DiagnosticNumericalBudget;
 use crate::render_scene_appearance::{render, RenderedSceneAppearance};
 use crate::trace_outcome_map::CliExecution;
 use serde::Serialize;
@@ -132,6 +133,7 @@ fn render_candidate(
         false,
         Some(&cam_rel),
         true,
+        DiagnosticNumericalBudget::Gate,
     )
 }
 
@@ -170,6 +172,7 @@ pub fn run_phase_a(threads: Option<usize>) -> Result<(), Box<dyn std::error::Err
         false,
         Some(BASELINE_CAMERA),
         true,
+        DiagnosticNumericalBudget::Gate,
     )?;
     const REF_SCENE: &str = "68b555442c277c8eb95c1562568c24746fb2489c174730350671d5567cf43cd0";
     let baseline_exact = baseline.report.presentation_frame_digest == REF_SCENE;

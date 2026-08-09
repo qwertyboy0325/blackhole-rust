@@ -29,10 +29,13 @@ mod evaluate_gate2c0_physical_emission;
 mod evaluate_gate2c1_colorimetry;
 mod evaluate_gate2d0_presentation;
 mod evaluate_gate2d1_scene_appearance;
+mod evaluate_gate2d2_optical_effects;
 mod evaluate_gate2d3a_camera_composition;
 mod evaluate_r1_e0_oracle_corpus;
 mod inspect;
 mod integrate_ray;
+mod optical_search;
+mod optical_search_run;
 mod oracle_benchmark;
 mod preset;
 mod reference_pipeline;
@@ -352,6 +355,30 @@ enum Commands {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Gate 2D2 Phase A: deterministic optical ladder → STOP_FOR_OWNER_OPTICAL_SELECTION.
+    OpticalSearchPhaseA {
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+    /// Owner preview: render scene + optical preset at custom resolution.
+    OpticalPreview {
+        #[arg(long)]
+        optical: String,
+        #[arg(long)]
+        width: u32,
+        #[arg(long)]
+        height: u32,
+        #[arg(long)]
+        output_dir: String,
+        #[arg(long)]
+        threads: Option<usize>,
+        #[arg(long)]
+        camera: Option<String>,
+        /// Explicit numerical budget: `gate` (λ=120) or `highres` (λ=400). Default `gate`.
+        /// Never inferred from resolution.
+        #[arg(long, default_value = "gate")]
+        numerical_budget: String,
+    },
     /// Emit canonical Gate 1B1 corpus JSON (numerical records; for determinism).
     CorpusReport {
         #[arg(long)]
@@ -458,6 +485,8 @@ fn main() {
                 evaluate_gate2d1_scene_appearance::evaluate()
             } else if scope == "gate-2d3a-camera-composition" {
                 evaluate_gate2d3a_camera_composition::evaluate()
+            } else if scope == "gate-2d2-optical-effects" {
+                evaluate_gate2d2_optical_effects::evaluate()
             } else if scope == "r1-e0-oracle-corpus" {
                 evaluate_r1_e0_oracle_corpus::evaluate()
             } else if scope == "e1-adaptive-sampling" {
@@ -745,6 +774,24 @@ fn main() {
             )
         }
         Commands::CameraSearchPhaseA { threads } => camera_search_run::run_phase_a(threads),
+        Commands::OpticalSearchPhaseA { threads } => optical_search_run::run_phase_a(threads),
+        Commands::OpticalPreview {
+            optical,
+            width,
+            height,
+            output_dir,
+            threads,
+            camera,
+            numerical_budget,
+        } => optical_search_run::run_preview(
+            &optical,
+            width,
+            height,
+            &output_dir,
+            threads,
+            camera.as_deref(),
+            &numerical_budget,
+        ),
         Commands::CorpusReport { scope } => {
             if scope == "gate-1b1" {
                 corpus_report::run()
