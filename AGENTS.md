@@ -38,10 +38,18 @@ merged to `main` via PR #21 @ `2d97988`. Identity `presentation_frame_digest`
 **Gate 2D3A** camera composition: authoritative evaluate **PASS** @
 `1687f15` (eval content `d4429043…`) after owner hero selection **`c024`**
 and D3A-C1/C2 evaluator closures. Baseline path keeps 2C1/2D0/2D1 pins;
-hero digests are camera-derived production outputs (D3A-A2). Pending owner
+hero digests are camera-derived production outputs (D3A-A2). Merged to
+`main` via PR #22 @ `0220a40`.
+
+**Gate 2D2** optical effects: authoritative evaluate **PASS** @
+`42d45d9` (eval content `3aa1b6ff…`) after owner selection **`o05`**
+(highlight-focused, reconfirmed) and Phase B freeze of
+`gargantua-optical-v1`. OFF paths keep 2C1/2D0/2D1/2D3A hero pins exact;
+optical ON digests are presentation-only
+(`PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY`). Pending owner
 PR review — **do not merge** without owner authorization. Do not begin
-Gate 2D2/2D3B, E2 ray differentials, E3 ray bundles, GPU, wgpu, egui or GUI
-work.
+Gate 2D2B diffraction, 2D3B, E2 ray differentials, E3 ray bundles, GPU,
+wgpu, egui or GUI work.
 
 When a gate or research package produces new reviewable image artifacts,
 regenerate `docs/media/blackhole-rust-evolution.gif` and keep it embedded in
