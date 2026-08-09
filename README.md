@@ -9,11 +9,12 @@ parameters.
 ## Status: Gate 2D2 authoritative PASS (pending owner PR review)
 
 Gate 0–2D1 and 2D3A are complete on `main` (2D3A merge `0220a40`, PR #22).
-Gate 2D2 optical effects evaluated **PASS** @ `716d80e` (eval content
-`8450a6f3…`) after D2-C1/C2 closure and owner reconfirm of **`o05`**
-(highlight-focused). OFF paths keep 2C1/2D0/2D1/2D3A hero digests exact;
-optical ON beauty is presentation-only (`0e8f98d0…`). **Do not merge** without
-owner authorization. Diffraction (2D2B), 2D3B, E2/E3, GPU, and GUI remain deferred.
+Gate 2D2 optical effects evaluated **PASS** @ `5c38868` (eval content
+`c7177508…`, fresh-checkout proven) after D2-C1/C2/C3 closure and owner
+reconfirm of **`o05`** (highlight-focused). OFF paths keep 2C1/2D0/2D1/2D3A
+hero digests exact; optical ON beauty is presentation-only (`0e8f98d0…`).
+**Do not merge** without owner authorization. Diffraction (2D2B), 2D3B, E2/E3,
+GPU, and GUI remain deferred.
 
 ![Gate evolution (diagnostic + presentation)](docs/media/blackhole-rust-evolution.gif)
 

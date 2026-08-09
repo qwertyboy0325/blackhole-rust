@@ -68,6 +68,9 @@ D2-C1: Horizon pixels may receive PSF spill and that spill survives final beauty
 (`count_as_lit=false`); Horizon never sources. Spec + pre-tone linear digests
 remeasured unchanged; presentation pin replaced `8645c3af…` → `0e8f98d0…`.
 
+D2-C3: Phase-A artifact trees are diagnostic only. Authoritative evaluate must
+PASS on a fresh checkout without `phase-a-report.json`.
+
 High-res diagnostic profile `gate-1b2-diagnostic-highres-v1` (λ=400) is explicit-only
 via `--numerical-budget highres` and is **not** gate authority.
 

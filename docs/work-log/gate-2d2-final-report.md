@@ -2,14 +2,15 @@
 
 ## Result
 
-**Authoritative evaluate PASS** on clean worktree after D2-C1/C2 closure and
+**Authoritative evaluate PASS** on clean worktree after D2-C1/C2/C3 closure and
 owner reconfirmation of **`o05` (highlight-focused)**.
 Merge still requires owner authorization (not authorized here).
 
 | Field | Value |
 | --- | --- |
-| Authoritative evaluated tip | `716d80e5f39e776978656f44885488e4dd4e0dd4` |
-| Evaluation content digest | `8450a6f39ce09548345b8e9bfc3acf9b7a990de3a8d0e1926a738c1311438e0d` |
+| Authoritative evaluated tip | `5c38868b9278a2ccf7c1994a63226fea27565d00` |
+| Evaluation content digest | `c717750852a6c83ac51740f4534d93623a7fd6ed8169a0cfa06d168f8d146cb5` |
+| Fresh-checkout proof | `rm -rf artifacts/gate-2d2-optical-effects` then evaluate → PASS |
 | `result` | `PASS` |
 | `authoritative` | `true` |
 | `dirty` | `false` |
@@ -22,7 +23,7 @@ Merge still requires owner authorization (not authorized here).
 | Presentation inheritance | `PRESENTATION_INHERITANCE_PASS` |
 | Optical pipeline | `OPTICAL_PIPELINE_PASS` |
 | Authority label | `PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY` |
-| Amendments | D2-A1…A9; D2-C1; D2-C2 |
+| Amendments | D2-A1…A9; D2-C1; D2-C2; D2-C3 |
 
 ## Closures
 
@@ -30,7 +31,21 @@ Merge still requires owner authorization (not authorized here).
 | --- | --- | --- |
 | D2-C1 | CLOSED | Horizon may receive PSF spill; spill survives final presentation |
 | D2-C2 | CLOSED | Fresh OFF inheritance vs 2C1/2D0/2D1/2D3A (not Phase-A-only) |
+| D2-C3 | CLOSED | Phase-A artifacts diagnostic only; absence cannot veto Phase B PASS |
 | Optical selection | RECONFIRMED | `o05` after corrected contact sheet |
+
+## Authority boundary
+
+**Authoritative (must PASS on fresh checkout):**
+
+- exact optical search-spec digest + expanded universe contains `o05`
+- frozen `gargantua-optical-v1` params match `o05`
+- fresh 2C1 / 2D0 identity / 2D1 baseline / 2D3A hero OFF renders
+- fresh optical ON spec / linear / presentation pins
+
+**Diagnostic only (presence optional):**
+
+- `phase-a-report.json` and historical Phase-A contact notes
 
 ## Frozen inheritance (OFF paths; freshly reproduced)
 
@@ -55,11 +70,9 @@ Canonical beauty: Gate 2D3A hero `c024` + optical ON `o05` @ gate 128², gate λ
 
 ### D2-C1 presentation note
 
-Pre-tone metrics (peak Y / affected / energy / horizon_halo / shadow lift) were
-unchanged by the Horizon spill presentation fix. Spec and optical linear frame
-digests were remeasured and remain `e41d5c39…` / `110e11af…`. The presentation
-frame digest changed (Horizon spill now survives beauty) and replaces the prior
-`8645c3af…` pin with `0e8f98d0…`.
+Pre-tone metrics unchanged by Horizon spill presentation fix. Spec and optical
+linear digests remeasured unchanged (`e41d5c39…` / `110e11af…`). Presentation
+pin is `0e8f98d0…` (replaces prior `8645c3af…`).
 
 ## High-res semantic review (diagnostic only; not gate authority)
 
@@ -67,14 +80,6 @@ frame digest changed (Horizon spill now survives beauty) and replaces the prior
 HIGHRES_SEMANTIC_REVIEW_PASS
 ROI_A = EXPECTED_DISK_OCCLUSION_GEOMETRY
 ROI_B = EXPECTED_LENSING_WITH_UNRESOLVED_HIGH_FREQUENCY_SAMPLING
-```
-
-Highres profile: `gate-1b2-diagnostic-highres-v1`, λ_max=400, explicit
-`--numerical-budget highres` only. AffineLimit=0 / Failed=0 at 1024² and 2048².
-
-```text
-E2_TRIGGER_NOTE:
-critical-region high-frequency sampling remains unresolved
 ```
 
 E2 / diffraction / 2D2B / 2D3B / GPU / GUI: **not authorized**.
@@ -93,8 +98,6 @@ E2 / diffraction / 2D2B / 2D3B / GPU / GUI: **not authorized**.
 
 ## Artifacts
 
-- `artifacts/gate-2d2-optical-effects/hero-optical-eval/` — canonical ON beauty
+- `artifacts/gate-2d2-optical-effects/hero-optical-eval/` — canonical ON beauty (fresh)
 - `artifacts/gate-2d2-optical-effects/evaluate-report.json`
-- `artifacts/gate-2d2-optical-effects/contact-sheet-o00-o07-d2c1.png`
-- `artifacts/gate-2d2-optical-effects/phase-a-d2c1-refresh/`
-- `artifacts/gate-2d2-optical-effects/highres-semantic-review/` — diagnostic
+- Phase-A contact sheets are optional historical evidence only
