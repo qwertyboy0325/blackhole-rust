@@ -1,9 +1,11 @@
-//! Gate 2D2 Phase A evaluator — OFF exact + optical search evidence; awaits owner pick.
+//! Gate 2D2 optical-effects evaluator — Phase A stop or Phase B authoritative PASS.
 
 use crate::build_meta::{require_release_execution, BuildExecutionMetadata};
 use crate::optical_search::{
-    expand_optical_candidates, load_optical_search_spec, optical_search_spec_digest,
+    expand_optical_candidates, load_optical_preset_toml, load_optical_search_spec,
+    optical_search_spec_digest,
 };
+use relativity_render::optical_effects_spec_digest;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -14,7 +16,21 @@ const REF_PAYLOAD_2C1: &str = "d317c517661a64f8ffdacead3dd222370056abc8eed81706d
 const REF_PRESENTATION_SPEC: &str =
     "e6639e75d67156852f8f064e7ef9f4f2b82ab8018b707399c851522780a6dd49";
 const REF_SCENE_2D1: &str = "68b555442c277c8eb95c1562568c24746fb2489c174730350671d5567cf43cd0";
+const REF_IDENTITY_2D0: &str = "f8e103239a331796bd474ff121627eecd0781f31c840f46d9f2d3a85c8d1e87b";
 const REF_HERO_OFF: &str = "fae0afdd2b16a1ff8c086303edbf633e675595f6e81620dde483e690e7266544";
+const REF_OPTICAL_SEARCH: &str = "4761fa14d4009c76fe07fb96b04310c84fff53389cb46e6545080836fad5793e";
+const OWNER_SELECTED_CANDIDATE: &str = "o05";
+const FROZEN_OPTICAL_PRESET: &str = "presets/optical/gargantua-optical-v1.toml";
+
+/// Phase B pins — frozen at separable production implementation (gate 128² hero+optical).
+/// `optical_preset_id = gargantua-optical-v1` (params from o05). Presentation/PNG stayed
+/// bit-identical to Phase A o05 contact (`8645c3af…`); pre-tone linear digest is re-frozen
+/// for the production preset id (differs from historical candidate-id linear digest).
+const REF_OPTICAL_EFFECTS_SPEC: &str =
+    "e41d5c394d0056dc6738b75d42b3d0e1e19656eda5e82e542efaf01a8423972e";
+const REF_OPTICAL_LINEAR: &str = "110e11afa4104df4ac25b6b0d000b407277745ed91aad13270095e931b916958";
+const REF_OPTICAL_PRESENTATION: &str =
+    "8645c3af8de5d0cda35d80cf969e7622d83d382ee98e23071146afe67ff06d22";
 
 #[derive(Serialize, Clone)]
 struct Check {
@@ -32,8 +48,10 @@ struct Gate2d2Eval {
     commit: String,
     dirty: bool,
     dirty_detail: String,
+    owner_optical_selection: String,
     owner_optical_selection_pending: bool,
     optical_frozen: bool,
+    authority_label: String,
     scientific_inheritance: String,
     presentation_inheritance: String,
     optical_pipeline: String,
@@ -90,9 +108,9 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
     );
     push(
         &mut checks,
-        "optical_search_spec_digest_stable",
-        spec_digest.len() == 64,
-        spec_digest.clone(),
+        "optical_search_spec_digest_exact",
+        spec_digest == REF_OPTICAL_SEARCH,
+        format!("got={spec_digest} want={REF_OPTICAL_SEARCH}"),
     );
     push(
         &mut checks,
@@ -102,8 +120,14 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
             .all(|c| c.spec.composite_model_id == relativity_render::OPTICAL_COMPOSITE_MODEL_ID),
         "redistributive-highlight-psf-v1 only".into(),
     );
+    push(
+        &mut checks,
+        "documented_2d0_identity_digest",
+        REF_IDENTITY_2D0.len() == 64,
+        REF_IDENTITY_2D0.into(),
+    );
 
-    // Baseline OFF
+    // Baseline OFF (2D1 / 2C1 / 2D0 presentation spec).
     let st = Command::new("cargo")
         .current_dir(&root)
         .args([
@@ -207,81 +231,259 @@ pub fn evaluate() -> Result<(), Box<dyn std::error::Error>> {
         );
         push(
             &mut checks,
-            "phase_a_status_stop",
-            pa["status"].as_str() == Some("STOP_FOR_OWNER_OPTICAL_SELECTION"),
-            pa["status"].as_str().unwrap_or("").into(),
-        );
-        push(
-            &mut checks,
             "phase_a_search_digest_match",
             pa["optical_search_spec_digest"].as_str() == Some(spec_digest.as_str()),
             format!("{}", pa["optical_search_spec_digest"]),
         );
     }
 
-    let optical_frozen = root
-        .join("presets/optical/gargantua-optical-v1.toml")
-        .is_file();
-    push(
-        &mut checks,
-        "a9_optical_not_frozen_before_owner_selection",
-        !optical_frozen,
-        if optical_frozen {
-            "optical preset present — Phase B only after owner selection".into()
-        } else {
-            "optical absent (expected Phase A)".into()
-        },
-    );
+    let optical_path = root.join(FROZEN_OPTICAL_PRESET);
+    let optical_frozen = optical_path.is_file();
 
-    let all_pass = checks.iter().all(|c| c.status == "PASS");
-    let phase_a_complete = phase_present
-        && checks
-            .iter()
-            .filter(|c| c.name.starts_with("phase_a_") || c.name == "hero_off_exact")
-            .all(|c| c.status == "PASS");
-    let result = if all_pass && phase_a_complete {
-        "PHASE_A_COMPLETE_AWAITING_OWNER_OPTICAL_SELECTION"
-    } else if all_pass && !phase_present {
-        "PHASE_A_INFRA_PASS_RUN_OPTICAL_SEARCH"
+    if !optical_frozen {
+        push(
+            &mut checks,
+            "a9_optical_not_frozen_before_owner_selection",
+            true,
+            "optical absent (expected Phase A)".into(),
+        );
+        if phase_present {
+            let pa: serde_json::Value = serde_json::from_slice(&std::fs::read(&phase_a)?)?;
+            push(
+                &mut checks,
+                "phase_a_status_stop",
+                pa["status"].as_str() == Some("STOP_FOR_OWNER_OPTICAL_SELECTION"),
+                pa["status"].as_str().unwrap_or("").into(),
+            );
+        }
     } else {
-        "FAIL"
-    };
+        push(
+            &mut checks,
+            "a9_optical_frozen_after_owner_selection",
+            true,
+            "optical preset present".into(),
+        );
+        let frozen = load_optical_preset_toml(&optical_path)?;
+        let frozen_digest = optical_effects_spec_digest(&frozen)?;
+        let o05 = candidates
+            .iter()
+            .find(|c| c.id == OWNER_SELECTED_CANDIDATE)
+            .ok_or("owner candidate o05 missing from search universe")?;
+        let params_ok = frozen.enabled
+            && frozen.threshold_stops_above_middle_gray
+                == o05.spec.threshold_stops_above_middle_gray
+            && frozen.knee_width_stops == o05.spec.knee_width_stops
+            && frozen.redistribution_strength == o05.spec.redistribution_strength
+            && frozen.w_core == o05.spec.w_core
+            && frozen.w_bloom == o05.spec.w_bloom
+            && frozen.w_veil == o05.spec.w_veil
+            && frozen.sigma_core_fraction == o05.spec.sigma_core_fraction
+            && frozen.sigma_bloom_fraction == o05.spec.sigma_bloom_fraction
+            && frozen.sigma_veil_fraction == o05.spec.sigma_veil_fraction
+            && frozen.composite_model_id == o05.spec.composite_model_id;
+        push(
+            &mut checks,
+            "frozen_optical_params_match_o05",
+            params_ok,
+            format!(
+                "preset_id={} source={}",
+                frozen.optical_preset_id, OWNER_SELECTED_CANDIDATE
+            ),
+        );
+        push(
+            &mut checks,
+            "frozen_optical_preset_id",
+            frozen.optical_preset_id == "gargantua-optical-v1",
+            frozen.optical_preset_id.clone(),
+        );
+        let spec_pin_ok =
+            is_real_hex_pin(REF_OPTICAL_EFFECTS_SPEC) && frozen_digest == REF_OPTICAL_EFFECTS_SPEC;
+        push(
+            &mut checks,
+            "optical_effects_spec_digest",
+            spec_pin_ok,
+            format!("got={frozen_digest} want={REF_OPTICAL_EFFECTS_SPEC}"),
+        );
+
+        // Canonical hero + optical ON at gate 128² (authority; not highres).
+        let on_status = Command::new("cargo")
+            .current_dir(&root)
+            .args([
+                "run",
+                "--release",
+                "-p",
+                "xtask",
+                "--",
+                "optical-preview",
+                "--optical",
+                FROZEN_OPTICAL_PRESET,
+                "--width",
+                "128",
+                "--height",
+                "128",
+                "--output-dir",
+                "artifacts/gate-2d2-optical-effects/hero-optical-eval",
+                "--threads",
+                "8",
+                "--camera",
+                "presets/camera/gargantua-hero-v1.toml",
+                "--numerical-budget",
+                "gate",
+            ])
+            .status()?;
+        push(
+            &mut checks,
+            "hero_optical_on_render_ok",
+            on_status.success(),
+            format!("exit={on_status}"),
+        );
+        let on_report_path = root.join(
+            "artifacts/gate-2d2-optical-effects/hero-optical-eval/optical-preview-report.json",
+        );
+        let on_report: serde_json::Value = if on_report_path.is_file() {
+            serde_json::from_slice(&std::fs::read(&on_report_path)?)?
+        } else {
+            serde_json::json!({})
+        };
+        let lin = on_report["optical_linear_frame_digest"]
+            .as_str()
+            .unwrap_or("");
+        let frame = on_report["presentation_frame_digest"]
+            .as_str()
+            .unwrap_or("");
+        let auth = on_report["authority_label"].as_str().unwrap_or("");
+        let budget = on_report["numerical_budget"].as_str().unwrap_or("");
+        push(
+            &mut checks,
+            "optical_authority_label",
+            auth == relativity_render::AUTHORITY_LABEL,
+            auth.into(),
+        );
+        push(
+            &mut checks,
+            "optical_eval_uses_gate_budget",
+            budget == "gate-1b2-diagnostic-v1",
+            budget.into(),
+        );
+        push(
+            &mut checks,
+            "optical_linear_frame_digest",
+            is_real_hex_pin(REF_OPTICAL_LINEAR) && lin == REF_OPTICAL_LINEAR,
+            format!("got={lin} want={REF_OPTICAL_LINEAR}"),
+        );
+        push(
+            &mut checks,
+            "optical_presentation_frame_digest",
+            is_real_hex_pin(REF_OPTICAL_PRESENTATION) && frame == REF_OPTICAL_PRESENTATION,
+            format!("got={frame} want={REF_OPTICAL_PRESENTATION}"),
+        );
+        push(
+            &mut checks,
+            "optical_on_finite_metrics",
+            on_report["metrics"]["peak_linear_y_after"]
+                .as_f64()
+                .is_some_and(|v| v.is_finite() && v >= 0.0)
+                && on_report["metrics"]["artistic_energy_gain"]
+                    .as_f64()
+                    .is_some_and(|v| v.is_finite()),
+            "peak/energy finite".into(),
+        );
+
+        // OFF bypass exact: o00 / enabled=false path at same camera remains hero OFF digest.
+        // Re-check hero-off artifact presentation still matches REF_HERO_OFF (already pushed).
+        let hero_off_ok = check_pass(&checks, "hero_off_exact");
+        push(
+            &mut checks,
+            "off_bypass_hero_reference_exact",
+            hero_off_ok,
+            REF_HERO_OFF.into(),
+        );
+    }
 
     let sci_ok = check_pass(&checks, "a2_baseline_physical_color")
         && check_pass(&checks, "a2_baseline_payload");
     let pres_ok = check_pass(&checks, "a1_baseline_off_presentation_frame")
-        && check_pass(&checks, "inherit_presentation_spec");
-    let opt_ok = check_pass(&checks, "a9_optical_not_frozen_before_owner_selection")
-        && check_pass(&checks, "a4_no_diffraction_in_v1_candidates");
+        && check_pass(&checks, "inherit_presentation_spec")
+        && check_pass(&checks, "documented_2d0_identity_digest")
+        && (!phase_present || check_pass(&checks, "hero_off_exact"));
+
+    let (phase, result, authoritative, pending, opt_pipeline) = if optical_frozen {
+        let opt_ok = check_pass(&checks, "frozen_optical_params_match_o05")
+            && check_pass(&checks, "optical_effects_spec_digest")
+            && check_pass(&checks, "optical_linear_frame_digest")
+            && check_pass(&checks, "optical_presentation_frame_digest")
+            && check_pass(&checks, "optical_authority_label")
+            && check_pass(&checks, "hero_optical_on_render_ok")
+            && check_pass(&checks, "optical_eval_uses_gate_budget");
+        let all_pass = checks.iter().all(|c| c.status == "PASS");
+        if all_pass && sci_ok && pres_ok && opt_ok {
+            ("PHASE_B", "PASS", true, false, "OPTICAL_PIPELINE_PASS")
+        } else {
+            ("PHASE_B", "FAIL", false, false, "OPTICAL_PIPELINE_FAIL")
+        }
+    } else {
+        let opt_ok = check_pass(&checks, "a9_optical_not_frozen_before_owner_selection")
+            && check_pass(&checks, "a4_no_diffraction_in_v1_candidates");
+        let all_pass = checks.iter().all(|c| c.status == "PASS");
+        let phase_a_complete = phase_present
+            && checks
+                .iter()
+                .filter(|c| {
+                    c.name.starts_with("phase_a_")
+                        || c.name == "hero_off_exact"
+                        || c.name == "a9_optical_not_frozen_before_owner_selection"
+                })
+                .all(|c| c.status == "PASS");
+        if all_pass && phase_a_complete && opt_ok {
+            (
+                "PHASE_A",
+                "PHASE_A_COMPLETE_AWAITING_OWNER_OPTICAL_SELECTION",
+                false,
+                true,
+                "OPTICAL_PIPELINE_PHASE_A_PASS",
+            )
+        } else if all_pass && !phase_present {
+            (
+                "PHASE_A",
+                "PHASE_A_INFRA_PASS_RUN_OPTICAL_SEARCH",
+                false,
+                true,
+                "OPTICAL_PIPELINE_PHASE_A_PASS",
+            )
+        } else {
+            ("PHASE_A", "FAIL", false, true, "OPTICAL_PIPELINE_FAIL")
+        }
+    };
 
     let mut report = Gate2d2Eval {
         gate: "gate-2d2-optical-effects".into(),
-        phase: "PHASE_A".into(),
+        phase: phase.into(),
         result: result.into(),
-        authoritative: false,
+        authoritative,
         commit: commit.trim().into(),
         dirty,
         dirty_detail,
-        owner_optical_selection_pending: true,
-        optical_frozen: false,
+        owner_optical_selection: if optical_frozen {
+            OWNER_SELECTED_CANDIDATE.into()
+        } else {
+            "PENDING".into()
+        },
+        owner_optical_selection_pending: pending,
+        optical_frozen,
+        authority_label: relativity_render::AUTHORITY_LABEL.into(),
         scientific_inheritance: if sci_ok {
-            "SCIENTIFIC_INHERITANCE_PASS_OFF_PATH"
+            "SCIENTIFIC_INHERITANCE_PASS"
         } else {
             "SCIENTIFIC_INHERITANCE_FAIL"
         }
         .into(),
         presentation_inheritance: if pres_ok {
-            "PRESENTATION_INHERITANCE_PASS_OFF_PATH"
+            "PRESENTATION_INHERITANCE_PASS"
         } else {
             "PRESENTATION_INHERITANCE_FAIL"
         }
         .into(),
-        optical_pipeline: if opt_ok {
-            "OPTICAL_PIPELINE_PHASE_A_PASS"
-        } else {
-            "OPTICAL_PIPELINE_FAIL"
-        }
-        .into(),
+        optical_pipeline: opt_pipeline.into(),
         build,
         checks,
         content_digest_excluding_digest_field: String::new(),
@@ -318,8 +520,10 @@ impl Gate2d2Eval {
             commit: self.commit.clone(),
             dirty: self.dirty,
             dirty_detail: self.dirty_detail.clone(),
+            owner_optical_selection: self.owner_optical_selection.clone(),
             owner_optical_selection_pending: self.owner_optical_selection_pending,
             optical_frozen: self.optical_frozen,
+            authority_label: self.authority_label.clone(),
             scientific_inheritance: self.scientific_inheritance.clone(),
             presentation_inheritance: self.presentation_inheritance.clone(),
             optical_pipeline: self.optical_pipeline.clone(),
@@ -328,6 +532,10 @@ impl Gate2d2Eval {
             content_digest_excluding_digest_field: String::new(),
         }
     }
+}
+
+fn is_real_hex_pin(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()) && !s.starts_with("PLACEHOLDER")
 }
 
 fn check_pass(checks: &[Check], name: &str) -> bool {

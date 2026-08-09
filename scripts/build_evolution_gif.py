@@ -448,6 +448,13 @@ def main() -> int:
     annotate(src_2d3a, p, "Gate 2D3A", "+ hero camera composition (c024)", fnt)
     frames.append(p)
 
+    src_2d2 = require(
+        ROOT / "artifacts/gate-2d2-optical-effects/hero-optical-eval/beauty-scene-srgb16.png"
+    )
+    p = next_frame()
+    annotate(src_2d2, p, "Gate 2D2", "+ optical effects (o05 highlight)", fnt)
+    frames.append(p)
+
     p = next_frame()
     corpus_montage(
         corpus_paths,
