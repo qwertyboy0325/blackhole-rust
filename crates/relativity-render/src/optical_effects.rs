@@ -674,10 +674,19 @@ pub fn optical_to_exposed_linear_pixels(
         .pixels
         .iter()
         .map(|p| match p.outcome_class {
-            OutcomeClass::HorizonEvent
-            | OutcomeClass::HorizonApproach
-            | OutcomeClass::AffineLimit
-            | OutcomeClass::Failed => ExposedLinearPixel::Black,
+            // D2-C1: Horizon is never an optical source, but may receive PSF spill.
+            // Zero remains Black; non-zero spill passes through with count_as_lit=false.
+            OutcomeClass::HorizonEvent | OutcomeClass::HorizonApproach => {
+                if p.rgb.r == 0.0 && p.rgb.g == 0.0 && p.rgb.b == 0.0 {
+                    ExposedLinearPixel::Black
+                } else {
+                    ExposedLinearPixel::ExposedLinear {
+                        rgb: p.rgb,
+                        count_as_lit: false,
+                    }
+                }
+            }
+            OutcomeClass::AffineLimit | OutcomeClass::Failed => ExposedLinearPixel::Black,
             OutcomeClass::DiskHit => {
                 if p.rgb.r == 0.0 && p.rgb.g == 0.0 && p.rgb.b == 0.0 {
                     ExposedLinearPixel::Black
@@ -1064,6 +1073,262 @@ mod tests {
             assert_eq!(a.rgb.g, b.rgb.g);
             assert_eq!(a.rgb.b, b.rgb.b);
             assert_eq!(a.outcome_class, b.outcome_class);
+        }
+    }
+
+    fn on_spec() -> OpticalEffectsSpec {
+        OpticalEffectsSpec {
+            schema_version: 1,
+            model_id: OPTICAL_EFFECTS_MODEL_ID.into(),
+            optical_preset_id: "d2c1".into(),
+            enabled: true,
+            composite_model_id: OPTICAL_COMPOSITE_MODEL_ID.into(),
+            threshold_stops_above_middle_gray: 0.0,
+            knee_width_stops: 0.0,
+            redistribution_strength: 1.0,
+            w_core: 1.0,
+            w_bloom: 0.0,
+            w_veil: 0.0,
+            sigma_core_fraction: 0.15,
+            sigma_bloom_fraction: 0.25,
+            sigma_veil_fraction: 0.35,
+        }
+    }
+
+    fn off_spec() -> OpticalEffectsSpec {
+        let mut s = on_spec();
+        s.enabled = false;
+        s.optical_preset_id = "off".into();
+        s
+    }
+
+    fn presentation() -> PresentationSpec {
+        PresentationSpec::v1(0.18, 0.0).unwrap()
+    }
+
+    #[test]
+    fn d2c1_isolated_horizon_never_sources_bloom() {
+        // 3×3 all Horizon (black): optical ON must leave zeros; no self-sourced bloom.
+        let n = 9;
+        let exposed = ExposedSceneLinearFrame {
+            width: 3,
+            height: 3,
+            pixels: vec![
+                ExposedSceneLinearPixel {
+                    rgb: LinearRgb {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                    },
+                    outcome_class: OutcomeClass::HorizonEvent,
+                };
+                n
+            ],
+            source_scene_appearance_digest: "hz".into(),
+            exposure_ev: 0.0,
+            middle_gray_luminance_cd_m2: 0.18,
+        };
+        let optical = apply_optical_effects(&exposed, &on_spec()).unwrap();
+        assert_eq!(optical.metrics.highlight_source_pixel_fraction, 0.0);
+        assert_eq!(optical.metrics.halo_integrated_luminance, 0.0);
+        for p in &optical.pixels {
+            assert_eq!(p.rgb.r, 0.0);
+            assert_eq!(p.rgb.g, 0.0);
+            assert_eq!(p.rgb.b, 0.0);
+        }
+        let presented = present_optical_exposed_frame(&optical, &presentation(), "src").unwrap();
+        for pix in &presented.pixels {
+            assert_eq!(*pix, crate::display_encoding::DisplayEncodedRgb16::BLACK);
+        }
+    }
+
+    #[test]
+    fn d2c1_diskhit_spill_into_horizon_survives_presentation() {
+        // Center DiskHit bright; neighbors Horizon. PSF must lift Horizon linear RGB
+        // and that spill must survive present_optical_exposed_frame (not forced Black).
+        let mut pixels = vec![
+            ExposedSceneLinearPixel {
+                rgb: LinearRgb {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                },
+                outcome_class: OutcomeClass::HorizonEvent,
+            };
+            9
+        ];
+        pixels[4] = ExposedSceneLinearPixel {
+            rgb: LinearRgb {
+                r: 8.0,
+                g: 8.0,
+                b: 8.0,
+            },
+            outcome_class: OutcomeClass::DiskHit,
+        };
+        let exposed = ExposedSceneLinearFrame {
+            width: 3,
+            height: 3,
+            pixels,
+            source_scene_appearance_digest: "spill".into(),
+            exposure_ev: 0.0,
+            middle_gray_luminance_cd_m2: 0.18,
+        };
+        let optical = apply_optical_effects(&exposed, &on_spec()).unwrap();
+        assert!(optical.metrics.horizon_halo_fraction > 0.0);
+        let mut horizon_spill = false;
+        for p in &optical.pixels {
+            if matches!(
+                p.outcome_class,
+                OutcomeClass::HorizonEvent | OutcomeClass::HorizonApproach
+            ) && (p.rgb.r > 0.0 || p.rgb.g > 0.0 || p.rgb.b > 0.0)
+            {
+                horizon_spill = true;
+            }
+        }
+        assert!(
+            horizon_spill,
+            "expected non-zero PSF spill on Horizon pixels"
+        );
+
+        let mapped = optical_to_exposed_linear_pixels(&optical);
+        for (src, mapped_px) in optical.pixels.iter().zip(mapped.iter()) {
+            match src.outcome_class {
+                OutcomeClass::HorizonEvent | OutcomeClass::HorizonApproach => {
+                    if src.rgb.r == 0.0 && src.rgb.g == 0.0 && src.rgb.b == 0.0 {
+                        assert_eq!(*mapped_px, ExposedLinearPixel::Black);
+                    } else {
+                        match mapped_px {
+                            ExposedLinearPixel::ExposedLinear { rgb, count_as_lit } => {
+                                assert!(!*count_as_lit);
+                                assert_eq!(rgb.r, src.rgb.r);
+                                assert_eq!(rgb.g, src.rgb.g);
+                                assert_eq!(rgb.b, src.rgb.b);
+                            }
+                            ExposedLinearPixel::Black => {
+                                panic!("Horizon spill must not map to Black")
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let presented = present_optical_exposed_frame(&optical, &presentation(), "src").unwrap();
+        let mut non_black_horizon = 0u32;
+        for (src, pix) in optical.pixels.iter().zip(presented.pixels.iter()) {
+            if matches!(
+                src.outcome_class,
+                OutcomeClass::HorizonEvent | OutcomeClass::HorizonApproach
+            ) && (src.rgb.r > 0.0 || src.rgb.g > 0.0 || src.rgb.b > 0.0)
+            {
+                assert_ne!(
+                    *pix,
+                    crate::display_encoding::DisplayEncodedRgb16::BLACK,
+                    "Horizon spill must survive final presentation"
+                );
+                non_black_horizon += 1;
+            }
+        }
+        assert!(non_black_horizon > 0);
+    }
+
+    #[test]
+    fn d2c1_optical_off_keeps_horizon_exact_black_in_presentation() {
+        let mut pixels = vec![
+            ExposedSceneLinearPixel {
+                rgb: LinearRgb {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                },
+                outcome_class: OutcomeClass::HorizonEvent,
+            };
+            9
+        ];
+        pixels[4] = ExposedSceneLinearPixel {
+            rgb: LinearRgb {
+                r: 8.0,
+                g: 8.0,
+                b: 8.0,
+            },
+            outcome_class: OutcomeClass::DiskHit,
+        };
+        let exposed = ExposedSceneLinearFrame {
+            width: 3,
+            height: 3,
+            pixels,
+            source_scene_appearance_digest: "off".into(),
+            exposure_ev: 0.0,
+            middle_gray_luminance_cd_m2: 0.18,
+        };
+        let optical = apply_optical_effects(&exposed, &off_spec()).unwrap();
+        let presented = present_optical_exposed_frame(&optical, &presentation(), "src").unwrap();
+        for (src, pix) in optical.pixels.iter().zip(presented.pixels.iter()) {
+            if matches!(
+                src.outcome_class,
+                OutcomeClass::HorizonEvent | OutcomeClass::HorizonApproach
+            ) {
+                assert_eq!(*pix, crate::display_encoding::DisplayEncodedRgb16::BLACK);
+            }
+        }
+    }
+
+    #[test]
+    fn d2c1_affine_limit_and_failed_remain_black_even_with_spill_neighbors() {
+        let mut pixels = vec![
+            ExposedSceneLinearPixel {
+                rgb: LinearRgb {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                },
+                outcome_class: OutcomeClass::AffineLimit,
+            };
+            9
+        ];
+        pixels[0] = ExposedSceneLinearPixel {
+            rgb: LinearRgb {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+            },
+            outcome_class: OutcomeClass::Failed,
+        };
+        pixels[4] = ExposedSceneLinearPixel {
+            rgb: LinearRgb {
+                r: 8.0,
+                g: 8.0,
+                b: 8.0,
+            },
+            outcome_class: OutcomeClass::DiskHit,
+        };
+        // Note: apply_optical_effects may deposit bloom onto AffineLimit/Failed in linear
+        // composite; presentation must still force Black for those classes.
+        let exposed = ExposedSceneLinearFrame {
+            width: 3,
+            height: 3,
+            pixels,
+            source_scene_appearance_digest: "fail".into(),
+            exposure_ev: 0.0,
+            middle_gray_luminance_cd_m2: 0.18,
+        };
+        let optical = apply_optical_effects(&exposed, &on_spec()).unwrap();
+        let presented = present_optical_exposed_frame(&optical, &presentation(), "src").unwrap();
+        for (src, pix) in optical.pixels.iter().zip(presented.pixels.iter()) {
+            if matches!(
+                src.outcome_class,
+                OutcomeClass::AffineLimit | OutcomeClass::Failed
+            ) {
+                assert_eq!(*pix, crate::display_encoding::DisplayEncodedRgb16::BLACK);
+                let mapped = optical_to_exposed_linear_pixels(&optical);
+                let idx = optical
+                    .pixels
+                    .iter()
+                    .position(|p| std::ptr::eq(p, src))
+                    .unwrap();
+                assert_eq!(mapped[idx], ExposedLinearPixel::Black);
+            }
         }
     }
 }

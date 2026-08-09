@@ -1,6 +1,6 @@
 # Gate 2D2 HERO optical preset — owner-selected production look (D2-A9 Phase B).
-# Frozen from Phase A candidate o05 (highlight-focused), owner-reconfirmed after
-# separable PSF refresh (presentation/PNG bit-identical to Phase A contact).
+# Frozen from Phase A candidate o05 (highlight-focused).
+# Owner-reconfirmed after D2-C1 Horizon spill presentation fix (corrected contact).
 # Authority: PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY.
 # Diffraction / starburst deferred to 2D2B.
 schema_version = 1

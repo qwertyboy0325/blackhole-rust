@@ -168,17 +168,34 @@ pub fn run_phase_a(threads: Option<usize>) -> Result<(), Box<dyn std::error::Err
         results.push(summary);
     }
 
+    let optical_frozen = root
+        .join("presets/optical/gargantua-optical-v1.toml")
+        .is_file();
+    let (status, stop_reason, note) = if optical_frozen {
+        (
+            "STOP_FOR_OWNER_OPTICAL_RECONFIRMATION",
+            "D2-C1 horizon-spill presentation fix requires owner reconfirm of optical candidate",
+            "Search universe unchanged. Historical owner pick o05 remains provisional until reconfirm. Diffraction deferred to 2D2B.",
+        )
+    } else {
+        (
+            "STOP_FOR_OWNER_OPTICAL_SELECTION",
+            "D2-A9 owner must select optical candidate ID before freeze",
+            "Optical ON digests are PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY. Hero OFF remains fae0afdd… exact. Diffraction deferred to 2D2B.",
+        )
+    };
+
     let phase = PhaseAReport {
         gate: "gate-2d2-optical-effects",
         phase: "PHASE_A",
-        status: "STOP_FOR_OWNER_OPTICAL_SELECTION",
-        stop_reason: "D2-A9 owner must select optical candidate ID before freeze",
+        status,
+        stop_reason,
         optical_search_spec_digest: spec_digest.clone(),
         candidate_count: candidates.len(),
         hero_off_presentation_frame_digest: rendered.report.presentation_frame_digest.clone(),
         hero_off_exact,
         candidate_ids: candidate_ids.clone(),
-        note: "Optical ON digests are PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY. Hero OFF remains fae0afdd… exact. Diffraction deferred to 2D2B.",
+        note,
     };
     std::fs::write(
         out_root.join("phase-a-report.json"),
@@ -188,10 +205,43 @@ pub fn run_phase_a(threads: Option<usize>) -> Result<(), Box<dyn std::error::Err
         out_root.join("candidate-results.json"),
         serde_json::to_string_pretty(&results)?,
     )?;
-    std::fs::write(
-        out_root.join("OWNER_OPTICAL_SELECTION.md"),
-        format!(
-            r#"# STOP_FOR_OWNER_OPTICAL_SELECTION (D2-A9)
+    if optical_frozen {
+        std::fs::write(
+            out_root.join("OWNER_OPTICAL_RECONFIRMATION.md"),
+            format!(
+                r#"# STOP_FOR_OWNER_OPTICAL_RECONFIRMATION (D2-C1)
+
+Status: PENDING
+
+Corrected o00–o07 contact sheet after Horizon spill presentation fix.
+Search digest unchanged. Historical owner pick remains `o05` provisional.
+
+## Candidates
+
+{}
+
+Reply with one `candidate_id` after visual reconfirm. Do not treat prior Phase B ON pins as current authority until then.
+"#,
+                candidate_ids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| {
+                        let label = candidates
+                            .iter()
+                            .find(|c| &c.id == id)
+                            .map(|c| c.label.as_str())
+                            .unwrap_or("");
+                        format!("{}. `{id}` — {label}", i + 1)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        )?;
+    } else {
+        std::fs::write(
+            out_root.join("OWNER_OPTICAL_SELECTION.md"),
+            format!(
+                r#"# STOP_FOR_OWNER_OPTICAL_SELECTION (D2-A9)
 
 Phase A complete. Hero OFF path is bit-exact (`fae0afdd…`).
 
@@ -206,24 +256,25 @@ Reply with one `candidate_id` (e.g. `o03`). Phase B will freeze
 
 Diffraction / starburst remain deferred to 2D2B.
 "#,
-            candidate_ids
-                .iter()
-                .enumerate()
-                .map(|(i, id)| {
-                    let label = candidates
-                        .iter()
-                        .find(|c| &c.id == id)
-                        .map(|c| c.label.as_str())
-                        .unwrap_or("");
-                    format!("{}. `{id}` — {label}", i + 1)
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        ),
-    )?;
+                candidate_ids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| {
+                        let label = candidates
+                            .iter()
+                            .find(|c| &c.id == id)
+                            .map(|c| c.label.as_str())
+                            .unwrap_or("");
+                        format!("{}. `{id}` — {label}", i + 1)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        )?;
+    }
 
     println!("{}", serde_json::to_string_pretty(&phase)?);
-    Err("STOP_FOR_OWNER_OPTICAL_SELECTION".into())
+    Err(status.into())
 }
 
 /// Parse explicit numerical budget for optical-preview (never inferred from resolution).
