@@ -2,14 +2,14 @@
 
 ## Result
 
-**Authoritative evaluate PASS** on clean worktree after owner selection
-**`o05` (highlight-focused)** reconfirmed post separable-PSF refresh.
+**Authoritative evaluate PASS** on clean worktree after D2-C1/C2 closure and
+owner reconfirmation of **`o05` (highlight-focused)**.
 Merge still requires owner authorization (not authorized here).
 
 | Field | Value |
 | --- | --- |
-| Authoritative evaluated tip | `42d45d9ec6a562e46dbb46d0b2ba30341a9dfc66` |
-| Evaluation content digest | `3aa1b6ff65b92038b72337b2c6a7cdff91bbf7d8612f0f5fd5bdf48da434abcd` |
+| Authoritative evaluated tip | `716d80e5f39e776978656f44885488e4dd4e0dd4` |
+| Evaluation content digest | `8450a6f39ce09548345b8e9bfc3acf9b7a990de3a8d0e1926a738c1311438e0d` |
 | `result` | `PASS` |
 | `authoritative` | `true` |
 | `dirty` | `false` |
@@ -22,9 +22,17 @@ Merge still requires owner authorization (not authorized here).
 | Presentation inheritance | `PRESENTATION_INHERITANCE_PASS` |
 | Optical pipeline | `OPTICAL_PIPELINE_PASS` |
 | Authority label | `PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY` |
-| Amendments | D2-A1…A9 |
+| Amendments | D2-A1…A9; D2-C1; D2-C2 |
 
-## Frozen inheritance (OFF paths)
+## Closures
+
+| ID | Status | Note |
+| --- | --- | --- |
+| D2-C1 | CLOSED | Horizon may receive PSF spill; spill survives final presentation |
+| D2-C2 | CLOSED | Fresh OFF inheritance vs 2C1/2D0/2D1/2D3A (not Phase-A-only) |
+| Optical selection | RECONFIRMED | `o05` after corrected contact sheet |
+
+## Frozen inheritance (OFF paths; freshly reproduced)
 
 | Authority | Digest |
 | --- | --- |
@@ -41,19 +49,17 @@ Merge still requires owner authorization (not authorized here).
 | --- | --- |
 | `optical_effects_spec_digest` | `e41d5c394d0056dc6738b75d42b3d0e1e19656eda5e82e542efaf01a8423972e` |
 | `optical_linear_frame_digest` | `110e11afa4104df4ac25b6b0d000b407277745ed91aad13270095e931b916958` |
-| `presentation_frame_digest` | `8645c3af8de5d0cda35d80cf969e7622d83d382ee98e23071146afe67ff06d22` |
+| `presentation_frame_digest` | `0e8f98d0b1358d894aa71c7dfe9f2b0974dff6984ae6c5eb0d7f48f459d7f539` |
 
 Canonical beauty: Gate 2D3A hero `c024` + optical ON `o05` @ gate 128², gate λ=120.
 
-### Separable PSF / linear digest note
+### D2-C1 presentation note
 
-PRESENTATION/PNG output remained bit-identical across the dense→separable
-Phase A refresh (`8645c3af…` unchanged vs Phase A o05 contact).
-
-The pre-tone optical linear frame digest changed due to numerical evaluation
-order / production preset id (`gargantua-optical-v1`) and is re-frozen at the
-authoritative Phase-B separable implementation (`110e11af…`). Historical
-candidate-id linear digests are evidence only.
+Pre-tone metrics (peak Y / affected / energy / horizon_halo / shadow lift) were
+unchanged by the Horizon spill presentation fix. Spec and optical linear frame
+digests were remeasured and remain `e41d5c39…` / `110e11af…`. The presentation
+frame digest changed (Horizon spill now survives beauty) and replaces the prior
+`8645c3af…` pin with `0e8f98d0…`.
 
 ## High-res semantic review (diagnostic only; not gate authority)
 
@@ -82,10 +88,13 @@ E2 / diffraction / 2D2B / 2D3B / GPU / GUI: **not authorized**.
 | redistribution_strength | 0.55 |
 | w_core / w_bloom / w_veil | 0.25 / 0.55 / 0.20 |
 | σ fractions (core/bloom/veil) | 0.005 / 0.025 / 0.08 |
+| peakY / affected / energy | 5.423 / 61.6% / 0.998 |
+| horizon_halo / shadow_lift | 0.029 / 0.032 |
 
 ## Artifacts
 
 - `artifacts/gate-2d2-optical-effects/hero-optical-eval/` — canonical ON beauty
 - `artifacts/gate-2d2-optical-effects/evaluate-report.json`
+- `artifacts/gate-2d2-optical-effects/contact-sheet-o00-o07-d2c1.png`
+- `artifacts/gate-2d2-optical-effects/phase-a-d2c1-refresh/`
 - `artifacts/gate-2d2-optical-effects/highres-semantic-review/` — diagnostic
-- Optional showcase: `highres-semantic-review/hero-o05-2048/` (not authority)

@@ -57,16 +57,16 @@ Label: `PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY`.
 
 | Field | Value |
 | --- | --- |
-| Owner selection | `o05` highlight-focused (reconfirmed) |
+| Owner selection | `o05` highlight-focused (reconfirmed after D2-C1) |
 | Preset | `presets/optical/gargantua-optical-v1.toml` |
 | Search digest | `4761fa14d4009c76fe07fb96b04310c84fff53389cb46e6545080836fad5793e` |
 | `optical_effects_spec_digest` | `e41d5c394d0056dc6738b75d42b3d0e1e19656eda5e82e542efaf01a8423972e` |
 | `optical_linear_frame_digest` | `110e11afa4104df4ac25b6b0d000b407277745ed91aad13270095e931b916958` |
-| `presentation_frame_digest` | `8645c3af8de5d0cda35d80cf969e7622d83d382ee98e23071146afe67ff06d22` |
+| `presentation_frame_digest` | `0e8f98d0b1358d894aa71c7dfe9f2b0974dff6984ae6c5eb0d7f48f459d7f539` |
 
-PRESENTATION/PNG remained bit-identical across the dense→separable Phase A refresh.
-The pre-tone optical linear frame digest is frozen at the Phase B production
-preset id / separable implementation (not the historical candidate-id linear hash).
+D2-C1: Horizon pixels may receive PSF spill and that spill survives final beauty
+(`count_as_lit=false`); Horizon never sources. Spec + pre-tone linear digests
+remeasured unchanged; presentation pin replaced `8645c3af…` → `0e8f98d0…`.
 
 High-res diagnostic profile `gate-1b2-diagnostic-highres-v1` (λ=400) is explicit-only
 via `--numerical-budget highres` and is **not** gate authority.

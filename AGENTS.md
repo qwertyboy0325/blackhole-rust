@@ -42,8 +42,9 @@ hero digests are camera-derived production outputs (D3A-A2). Merged to
 `main` via PR #22 @ `0220a40`.
 
 **Gate 2D2** optical effects: authoritative evaluate **PASS** @
-`42d45d9` (eval content `3aa1b6ff…`) after owner selection **`o05`**
-(highlight-focused, reconfirmed) and Phase B freeze of
+`716d80e` (eval content `8450a6f3…`) after D2-C1 Horizon spill presentation
+closure, D2-C2 fresh OFF inheritance, and owner selection **`o05`**
+(highlight-focused, reconfirmed) with Phase B freeze of
 `gargantua-optical-v1`. OFF paths keep 2C1/2D0/2D1/2D3A hero pins exact;
 optical ON digests are presentation-only
 (`PRESENTATION_OPTICAL_EFFECTS_NOT_SCIENTIFIC_AUTHORITY`). Pending owner
