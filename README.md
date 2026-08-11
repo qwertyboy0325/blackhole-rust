@@ -1,61 +1,78 @@
 # Gargantua Relativistic Renderer
 
-An offline-first Rust project for scientifically defensible images of light in a
-Kerr spacetime. The visual target is inspired by the phenomena shown around
-Gargantua in *Interstellar*, not an exact reconstruction of Double Negative's
-proprietary assets, renderer, grading, camera, or undocumented production
-parameters.
+An offline Rust renderer for inspectable images of light in a Kerr spacetime.
+The visual target is inspired by the phenomena around Gargantua in
+*Interstellar*, not an exact reconstruction of Double Negative's proprietary
+assets, renderer, grading, camera, or undocumented production parameters.
 
-## Status: Gate 2D2 authoritative PASS (pending owner PR review)
+![Gate evolution: diagnostic and presentation artifacts](docs/media/blackhole-rust-evolution.gif)
 
-Gate 0–2D1 and 2D3A are complete on `main` (2D3A merge `0220a40`, PR #22).
-Gate 2D2 optical effects evaluated **PASS** @ `5c38868` (eval content
-`c7177508…`, fresh-checkout proven) after D2-C1/C2/C3 closure and owner
-reconfirm of **`o05`** (highlight-focused). OFF paths keep 2C1/2D0/2D1/2D3A
-hero digests exact; optical ON beauty is presentation-only (`0e8f98d0…`).
-**Do not merge** without owner authorization. Diffraction (2D2B), 2D3B, E2/E3,
-GPU, and GUI remain deferred.
+## Engineering highlights
 
-![Gate evolution (diagnostic + presentation)](docs/media/blackhole-rust-evolution.gif)
+- Adaptive CPU `f64` DOP853 geodesic integration with event localization and
+  typed ray outcomes.
+- Deterministic CPU oracle, numerical diagnostics, and reproducible artifact
+  evaluation rather than a plausible image alone.
+- Physical thin-disk emission and CIE colorimetry kept separate from
+  display-referred presentation.
+- Bloom and veiling-glare effects are presentation-only; they do not replace
+  scientific channels or their authority.
 
-Scientific channels remain authoritative; Gate 2D0–2D2 add display-referred
-beauty PNGs. Regenerate with `python3 scripts/build_evolution_gif.py` after new
-gate artifacts land; keep this GIF linked from the README on subsequent commits.
+## Status and scope
 
-See [physical disk emission V1](docs/physical-disk-emission-v1.md),
-[physical colorimetry V1](docs/physical-colorimetry-v1.md),
-[presentation pipeline V1](docs/presentation-pipeline-v1.md),
-[scene appearance V1](docs/scene-appearance-v1.md),
-[camera composition V1](docs/camera-composition-v1.md), and
-[optical effects V1](docs/optical-effects-v1.md).
-Gate 2D0 report: [gate-2d0-final-report](docs/work-log/gate-2d0-final-report.md).
-Gate 2D1 report: [gate-2d1-final-report](docs/work-log/gate-2d1-final-report.md).
-Gate 2D3A report: [gate-2d3a-final-report](docs/work-log/gate-2d3a-final-report.md).
-Gate 2D2 report: [gate-2d2-final-report](docs/work-log/gate-2d2-final-report.md).
+This is a research renderer. The public `main` branch includes merged Gate 2D2
+optical-effects work and preserves its reports, pinned artifact digests, linked
+media, and research history.
+It is not an *Interstellar* / DNGR reconstruction, a realtime GPU renderer, or
+an interactive GUI. GPU and GUI work remain deferred.
 
-## What this is / is not
+## Validation and reproducibility
 
-- Kerr geodesic ray tracing with typed terminations;
-- physical thin-disk emission and CIE colorimetry (2C0/2C1);
-- presentation-only SDR beauty (2D0);
-- production scene appearance: disk structure + celestial environment (2D1);
-- camera/composition layer with baseline + hero presets (2D3A);
-- presentation optical bloom / veiling glare (2D2);
-- not film/DNGR reconstruction;
-- not GPU / interactive GUI (deferred).
+The project keeps physical, presentation, scene-appearance, and optical outputs
+as distinct products. Scientific channels remain authoritative; display-referred
+beauty PNGs do not overwrite them.
 
-## Layout
+Start with the [physics assumptions](docs/physics-assumptions.md),
+[architecture](docs/architecture.md), and [validation plan](docs/validation-plan.md).
+Detailed implementation and validation records are available for
+[physical disk emission](docs/physical-disk-emission-v1.md),
+[physical colorimetry](docs/physical-colorimetry-v1.md),
+[presentation](docs/presentation-pipeline-v1.md),
+[scene appearance](docs/scene-appearance-v1.md),
+[camera composition](docs/camera-composition-v1.md), and
+[optical effects](docs/optical-effects-v1.md).
+
+## Engineering structure
 
 ```text
 crates/relativity-core      # Kerr geometry, coordinates, observers
 crates/relativity-integrate # DOP853 geodesic integration
 crates/relativity-trace     # camera grid, outcomes, celestial map
-crates/relativity-render    # emission / color / presentation / appearance / optics
+crates/relativity-render    # emission, color, presentation, appearance, optics
 crates/relativity-oracle    # oracle corpus helpers
 xtask                       # CLI, evaluators, PNG encoder
-presets/                    # physical + presentation + appearance + optical presets
-docs/                       # ADRs, assumptions, gate reports
+presets/                    # physical and presentation presets
+docs/                       # ADRs, assumptions, and gate reports
 ```
+
+## Gate and research record
+
+Gate 0–2D1 and 2D3A are complete on `main`. Gate 2D2 optical effects was merged
+through PR #23 at `b1927bf`; its record reports an evaluator **PASS** at
+`5c38868` after the documented D2-C1/C2/C3 closures. The optical-on beauty path
+is presentation-only, while the optical-off scientific and prior hero paths
+remain separately pinned.
+
+The detailed reports retain the gate terminology, artifact digests, and owner
+review history:
+
+- [Gate 2D0 final report](docs/work-log/gate-2d0-final-report.md)
+- [Gate 2D1 final report](docs/work-log/gate-2d1-final-report.md)
+- [Gate 2D3A final report](docs/work-log/gate-2d3a-final-report.md)
+- [Gate 2D2 final report](docs/work-log/gate-2d2-final-report.md)
+
+Diffraction (2D2B), 2D3B, E2/E3, GPU, and GUI remain deferred. E1 remains
+`PAUSE_RESEARCH_WEDGE`.
 
 ## Quick commands
 
@@ -69,5 +86,5 @@ cargo run --release -p xtask -- optical-preview \
   --numerical-budget gate --threads 8
 ```
 
-Physical, presentation, scene-appearance, and optical outputs are separate products.
-E1 remains `PAUSE_RESEARCH_WEDGE`.
+When a reviewable image artifact changes, regenerate the evolution GIF with
+`python3 scripts/build_evolution_gif.py` and retain it in this README.
